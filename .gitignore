@@ -1,6 +1,7 @@
 .DS_Store
 
-obj/
-out/
+build/
 .vscode/
-fonts/*.ttf
+.VSCodeCounter/
+src/fonts/*.ttf
+serial.log
