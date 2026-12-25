@@ -10,8 +10,8 @@ uint32 digit_count(int num, int base);
 void kfree(void* memory);
 
 void *memset(void *dst, int c, size_t n);
-void *memcpy(void *dst, const void *src, uint32 n);
-void *memmove(void *dst, const void *src, uint32 n);
+void *memcpy(void *dst, const void *src, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
 
 void append_str(char* buf, const char* str);
 void append_int(char* buf, int value);
@@ -20,8 +20,8 @@ void append_char(char* buf, char c);
 
 int memcmp(const void *s1, const void *s2, uint32 n);
 
-char* strstr(const char* haystack, const char* needle);
-char* strcasestr(const char* haystack, const char* needle);
+char* strstr(const char* src, const char* sub);
+char* strcasestr(const char* src, const char* sub);
 
 int strncmp(const char *s1, const char *s2, uint32 n); 
 
@@ -52,6 +52,8 @@ int toDec(int hex, int base);
 char* strtok(char* str, const char* delimiters);
 char* strchr(const char* s, int c);
 char* strrchr(const char* s, int c);
+int strcasecmp(const char *s1, const char *s2);
+int strncasecmp(const char *s1, const char *s2, uint32 n);
 int sprintf(char *buf, const char *fmt, ...);
 int snprintf(char *buf, size_t n, const char *fmt, ...);
 int vsnprintf(char *buf, size_t n, const char *fmt, va_list args);

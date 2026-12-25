@@ -6,11 +6,15 @@
 #define SCREEN_WIDTH 1024
 #define SCREEN_HEIGHT 768
 
-//adpated from https://github.com/xing1357/SimpleOS/blob/main/include/vesa.h
+struct MULTIBOOT_INFO;
+
+// adapted from https://github.com/xing1357/SimpleOS/blob/main/include/vesa.h
 // similar to my v2 but i figure the comments here will be helpful
 
 extern uint32 g_width, g_height;
 extern uint32 *g_back_buffer;
+extern uint32 *g_vbe_buffer;
+extern uint32 g_vbe_pitch;
 
 typedef struct {
     char VbeSignature[4];           /* VBE Signature */
@@ -25,7 +29,7 @@ typedef struct {
     uint32 OemProductRevPtr;        /* Far pointer to Product Revision String */
     char reserved[222];             /* Pad to 256 byte block size */
     char OemData[256];              /* Data Area for OEM Strings */
-}__attribute__ ((packed)) VBE20_INFOBLOCK;
+}__attribute__ ((packed)) VBE2_INFOBLOCK;
 
 typedef struct {
     // Mandatory information for all VBE revisions
@@ -68,7 +72,7 @@ typedef struct {
     uint32 OffScreenMemOffset;      /* pointer to start of off screen memory */
     uint16 OffScreenMemSize;        /* amount of off screen memory in 1k units */
     uint8 Reserved2[206];           /* remainder of ModeInfoBlock */
-} VBE20_MODEINFOBLOCK;
+} VBE2_MODEINFOBLOCK;
 
 
 #define RGBA(r, g, b, a) ((((uint32)(a)) << 24) | (((uint32)(r)) << 16) | (((uint32)(g)) << 8) | ((uint32)(b)))
@@ -76,11 +80,14 @@ typedef struct {
 
 uint32 vbe_get_width();
 uint32 vbe_get_height();
+BOOL is_img_rows_b_up();
+void vbe_set_img_rows_b_up(BOOL bottom_up);
 void swapbuf(void);
 void swapbuf_region(int x, int y, int w, int h);
 
 void vesa_cleanup(void);
 int vesa_init(uint32 width, uint32 height, uint32 bpp);
+void vesa_set_boot_info(const struct MULTIBOOT_INFO *boot_info);
 uint32 blend_pixel(uint32 fg_color, uint32 bg_color);
 
 void pixel(int x, int y, int color);

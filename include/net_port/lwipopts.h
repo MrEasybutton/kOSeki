@@ -30,6 +30,8 @@
 #define MEMP_NUM_PBUF 128
 #define PBUF_POOL_SIZE 128
 #define PBUF_POOL_BUFSIZE 1536
+// one more timeout!
+#define MEMP_NUM_SYS_TIMEOUT (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)
 
 
 #define LWIP_ARP 1

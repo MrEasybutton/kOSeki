@@ -32,7 +32,7 @@ typedef struct {
     uint32 shndx;
 } ELF_SECTION_HEADER_TABLE;
 
-typedef struct {
+typedef struct MULTIBOOT_INFO {
     uint32 flags;
 
     /* available low-high memory from BIOS, present if flags[0] is set(MEMINFO in entry.asm) */
@@ -87,6 +87,20 @@ typedef struct {
     uint32 framebuffer_height;
     uint8 framebuffer_bpp;
     uint8 framebuffer_type;  // indexed = 0, RGB = 1, EGA = 2
+    union {
+        struct {
+            uint8 framebuffer_red_field_position;
+            uint8 framebuffer_red_mask_size;
+            uint8 framebuffer_green_field_position;
+            uint8 framebuffer_green_mask_size;
+            uint8 framebuffer_blue_field_position;
+            uint8 framebuffer_blue_mask_size;
+        };
+        struct {
+            uint32 framebuffer_palette_addr;
+            uint16 framebuffer_palette_num_colors;
+        };
+    };
 
 } MULTIBOOT_INFO;
 

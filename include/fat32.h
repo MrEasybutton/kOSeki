@@ -75,8 +75,7 @@ typedef struct {
     uint32 count;
 } FAT_DirList;
 
-typedef struct fat_file
-{
+typedef struct fat_file {
 	BOOL is_dir;
 	uint32 position;
 	uint32 size;
@@ -85,14 +84,22 @@ typedef struct fat_file
 void fat_init();
 char* fat_read_file(char* fpath);
 int fat_read_file_offset(uint32 start_cluster, uint32 offset, uint32 size, void* buffer);
+uint32 fat_get_cluster_size(void);
+uint32 fat_get_next_clu(uint32 cluster);
+int fat_read_cluster(uint32 cluster, void* buffer);
 uint8* load_cluster(int clu);
 void ide_read_cluster_into_buffer(int clu, uint8* buffer);
+
 FAT_dirent* fat_find_file(const char* path);
 void fat_dir_ls(uint32 cluster);
 char* get_ls(const char* path);
 FAT_dirent* fat_find_in_dir(char* fname, int cluster);
 uint64 fat_get_free_space();
 FAT_DirList* fat_get_dir_ls(uint32 cluster);
+
+uint32 fat_get_namespace_generation(void);
+uint32 fat_get_content_generation(void);
+
 int fat_create_file(const char* path);
 int fat_rename_file(const char* old_path, const char* new_path);
 int fat_append_file(const char* path, const char* data, uint32 size);

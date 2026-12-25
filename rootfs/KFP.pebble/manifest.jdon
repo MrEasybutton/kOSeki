@@ -1,0 +1,7 @@
+{
+    "name": "KFP Simulator",
+    "version": "1.0.0",
+    "author": "ezb",
+    "main": "run.bx2",
+    "guide": "#KFP Simulator#a lil demo of the Boids Algorithm with Kiwawa staring at u"
+}

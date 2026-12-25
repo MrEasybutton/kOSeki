@@ -5,21 +5,22 @@
 
 #define KHEAP_MAGIC 0xB1B00144
 
-typedef struct _kheap_block {
+typedef struct KHEAP_BLOCK {
     struct {
         uint32 magic;
         uint32 size;
-        uint8 is_free;
+        uint32 is_free;
     } metadata;
-    struct _kheap_block *next;
-    struct _kheap_block *prev;
+    struct KHEAP_BLOCK *next;
+    struct KHEAP_BLOCK *prev;
     void *data;
-} __attribute__((packed)) KHEAP_BLOCK;
+} __attribute__((aligned(16))) KHEAP_BLOCK;
 
 extern void *g_kheap_start_addr;
 extern void *g_kheap_end_addr;
 
 int k_init(void *start_addr, void *end_addr);
+uint32 kheap_get_allocated_bytes(void);
 
 void *kbrk(int size);
 void pallocs();

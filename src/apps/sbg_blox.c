@@ -4,9 +4,10 @@
 #include "string.h"
 #include "kheap.h"
 #include "keyboard.h"
+#include "utils.h"
 
 extern uint32 timer_ticks;
-extern void sbg_publish(sbg_state_t *g, const char *subtopic, const char *msg);
+extern void sbg_publish(SBG_state_t *g, const char *subtopic, const char *msg);
 
 #define COLS 10
 #define ROWS 20
@@ -15,6 +16,11 @@ extern void sbg_publish(sbg_state_t *g, const char *subtopic, const char *msg);
 #define CELL 12
 #define BOARD_W (COLS * CELL)
 #define BOARD_H (ROWS * CELL)
+
+#define DAS_DELAY 4
+#define DAS_REPEAT 8
+#define LOCK_DELAY 42
+#define MAGIC 0x81800555u
 
 static const uint32 PIECE_COLOR[8] = {
     0, 
@@ -41,6 +47,17 @@ static const uint32 PIECE_COLOR[8] = {
 #define SBG_ORANGE_HI RGB(255, 185, 80)
 #define SBG_TXT_MID RGB(140, 128, 108)
 #define SBG_TXT_DIM RGB( 80, 72, 58)
+
+enum {
+    BLOX_INPUT_RIGHT,
+    BLOX_INPUT_DOWN,
+    BLOX_INPUT_LEFT,
+    BLOX_INPUT_ROTATE_CW,
+    BLOX_INPUT_ROTATE_CCW,
+    BLOX_INPUT_ROTATE_180,
+    BLOX_INPUT_DROP,
+    BLOX_INPUT_HOLD
+};
 
 typedef struct { sint8 c, r; } cell_t;
 
@@ -86,6 +103,7 @@ static const kick_t KICKS180_I[4][6] = {
 
 typedef struct {
     uint8 board[TOTLINES][COLS];
+    int well[TOTLINES];
     uint32 magic;
     int piece, rot, pc, pr;
     int next[3];
@@ -95,29 +113,23 @@ typedef struct {
     int lines_this_drop;
     int combo;
     int garbage_pending;
-    int garbage_outgoing;
+    int bullshit;
     uint32 gravity_timer;
     uint32 lock_timer;
     int lock_active;
     int soft_drop;
     int level;
-    uint32 rng_state;
+    local_rng_t rng;
     int das_dir;
     uint32 das_timer;
-    uint32 das_last_event;
     int das_charged;
     int last_was_tspin;
 } state_t;
 
-static uint32 rng(uint32 *s) {
-    *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5;
-    return *s;
-}
-
 static void fill_bag(state_t *t) {
     for (int i = 0; i < 7; i++) t->bag[i] = i;
     for (int i = 6; i > 0; i--) {
-        int j = (int)(rng(&t->rng_state) % (uint32)(i + 1));
+        int j = (int)local_randrange(&t->rng, 0, (uint32)i);
         int tmp = t->bag[i]; t->bag[i] = t->bag[j]; t->bag[j] = tmp;
     }
     t->bag_idx = 0;
@@ -150,9 +162,12 @@ static int lock_piece(state_t *t) {
         int full = 1;
         for (int c = 0; c < COLS; c++) if (!t->board[r][c]) { full = 0; break; }
         if (full) {
-            for (int rr = r; rr > 0; rr--)
+            for (int rr = r; rr > 0; rr--) {
                 for (int c = 0; c < COLS; c++) t->board[rr][c] = t->board[rr-1][c];
+                t->well[rr] = t->well[rr-1];
+            }
             for (int c = 0; c < COLS; c++) t->board[0][c] = 0;
+            t->well[0] = -1;
             cleared++; r++;
         }
     }
@@ -180,18 +195,47 @@ static uint32 gravity_delay(int level) {
     for (int i = 1; i < level && d > 2; i++) d = d * 9 / 10;
     return d;
 }
-#define DAS_DELAY 4
-#define DAS_REPEAT 8
-#define LOCK_DELAY 42
-#define MAGIC 0x81800555u
+
+static int next_hole(state_t *t) {
+    int hole_counts[COLS] = {0};
+    for (int r = 0; r < TOTLINES; r++) {
+        int hole = t->well[r];
+        if (hole >= 0 && hole < COLS) hole_counts[hole]++;
+    }
+
+    int min_count = hole_counts[0];
+    for (int c = 1; c < COLS; c++)
+        if (hole_counts[c] < min_count) min_count = hole_counts[c];
+
+    int candidates = 0;
+    for (int c = 0; c < COLS; c++)
+        if (hole_counts[c] == min_count) candidates++;
+    int selected = (int)local_randrange(&t->rng, 0, candidates - 1);
+    for (int c = 0; c < COLS; c++) {
+        if (hole_counts[c] != min_count) continue;
+        if (selected-- == 0) return c;
+    }
+    return 0;
+}
 
 static void add_garbage(state_t *t, int lines) {
+    if (lines > TOTLINES) lines = TOTLINES;
+    if (lines <= 0) return;
+
     for (int r = 0; r < TOTLINES - lines; r++)
-        for (int c = 0; c < COLS; c++) t->board[r][c] = t->board[r + lines][c];
-    int gap = (int)(rng(&t->rng_state) % (uint32)COLS);
+    {
+        for (int c = 0; c < COLS; c++)
+            t->board[r][c] = t->board[r + lines][c];
+        t->well[r] = t->well[r + lines];
+    }
+
     for (int r = TOTLINES - lines; r < TOTLINES; r++)
-        for (int c = 0; c < COLS; c++) t->board[r][c] = (c == gap) ? 0 : 8;
-    while (collides(t, t->piece, t->rot, t->pc, t->pr)) t->pr--;
+    {
+        int gap = next_hole(t);
+        t->well[r] = gap;
+        for (int c = 0; c < COLS; c++)
+            t->board[r][c] = (c == gap) ? 0 : 8;
+    }
 }
 
 static int ghost_row(state_t *t) {
@@ -268,7 +312,7 @@ static int try_rotate(state_t *t, int dir) {
     return 0;
 }
 
-static void hard_drop(sbg_state_t *app, state_t *t) {
+static void hard_drop(SBG_state_t *app, state_t *t) {
     while (!collides(t, t->piece, t->rot, t->pc, t->pr + 1)) t->pr++;
     int cleared = lock_piece(t);
 
@@ -301,8 +345,12 @@ static void hard_drop(sbg_state_t *app, state_t *t) {
             t->garbage_pending = 0;
         }
     }
-    t->garbage_outgoing += garbage_sent;
+    t->bullshit += garbage_sent;
 
+    if (cleared == 0 && t->garbage_pending > 0) {
+        add_garbage(t, t->garbage_pending);
+        t->garbage_pending = 0;
+    }
 
     if (!spawn_piece(t, t->next[0])) { app->game_over = 1; return; }
     t->next[0] = t->next[1]; t->next[1] = t->next[2]; t->next[2] = next_piece(t);
@@ -311,15 +359,14 @@ static void hard_drop(sbg_state_t *app, state_t *t) {
     t->gravity_timer = timer_ticks;
 }
 
-static void init(sbg_state_t *app, void **game_data, int seed) {
+static void init(SBG_state_t *app, void **game_data, uint32 seed) {
     state_t *t = (state_t*)kmalloc(sizeof(state_t));
     memset(t, 0, sizeof(state_t));
     *game_data = t;
+    for (int r = 0; r < TOTLINES; r++) t->well[r] = -1;
 
-    t->rng_state = ((uint32)seed * 2654435761u) ^ 0xDEADBEEFu ^ (uint32)timer_ticks;
-    if (!t->rng_state) t->rng_state = 1;
+    local_seed(&t->rng, seed ^ 0xDEADBEEFu);
     t->magic = MAGIC;
-    rng(&t->rng_state); rng(&t->rng_state); rng(&t->rng_state);
     t->hold = -1; t->level = 1;
     fill_bag(t);
     int first = next_piece(t);
@@ -333,15 +380,19 @@ static void init(sbg_state_t *app, void **game_data, int seed) {
     app->last_pub_score = -1;
 }
 
-static void tick(sbg_state_t *app, void *game_data) {
+static void tick(SBG_state_t *app, void *game_data) {
     state_t *t = (state_t*)game_data;
     if (t->magic != MAGIC) return;
     if (!app->game_started || app->countdown > 0 || app->game_over) return;
 
-    #define DAS_EXPIRE 8
-    t->soft_drop = kb_is_key_pressed(SCAN_CODE_KEY_DOWN);
-    if (t->das_dir && (timer_ticks - t->das_last_event) >= DAS_EXPIRE) {
-        t->das_dir = 0; t->das_charged = 0;
+    t->soft_drop = inp_down(app, BLOX_INPUT_DOWN);
+    BOOL left_down = inp_down(app, BLOX_INPUT_LEFT);
+    BOOL right_down = inp_down(app, BLOX_INPUT_RIGHT);
+    int held_dir = (left_down == right_down) ? 0 : (left_down ? -1 : 1);
+    if (held_dir != t->das_dir) {
+        t->das_dir = held_dir;
+        t->das_timer = timer_ticks;
+        t->das_charged = 0;
     }
     if (t->das_dir) {
         uint32 elapsed = timer_ticks - t->das_timer;
@@ -367,16 +418,15 @@ static void tick(sbg_state_t *app, void *game_data) {
 
     if (t->lock_active && (timer_ticks - t->lock_timer) >= LOCK_DELAY) {
         if (collides(t, t->piece, t->rot, t->pc, t->pr + 1)) {
-            if (t->garbage_pending > 0) { add_garbage(t, t->garbage_pending); t->garbage_pending = 0; }
             hard_drop(app, t);
         } else {
             t->lock_active = 0;
         }
     }
 
-    if (t->garbage_outgoing > 0 && app->mqtt_state == MQ_CONNECTED) {
+    if (t->bullshit > 0 && app->mqtt_state == MQ_CONNECTED) {
         char val[8];
-        int n = t->garbage_outgoing, vi = 0;
+        int n = t->bullshit, vi = 0;
         if (n >= 10) { val[vi++] = '0' + n / 10; }
         val[vi++] = '0' + n % 10; val[vi] = '\0';
         for (int p = 0; p < app->num_players; p++) {
@@ -386,7 +436,7 @@ static void tick(sbg_state_t *app, void *game_data) {
             snprintf(sub, sizeof(sub), "garbage/%s", app->players[p].name);
             sbg_publish(app, sub, val);
         }
-        t->garbage_outgoing = 0;
+        t->bullshit = 0;
     }
 }
 
@@ -398,17 +448,6 @@ static void draw_cell(int x, int y, uint32 col) {
     rect(x + 1, y + 1, 1, CELL - 2, hi);
 }
 
-static inline void hline(int x, int y, int w, uint32 c) { rect(x, y, w, 1, c); }
-static inline void vline(int x, int y, int h, uint32 c) { rect(x, y, 1, h, c); }
-
-static void rrect_border(int x, int y, int w, int h, uint32 c) {
-    hline(x + 2, y, w - 4, c); hline(x + 2, y + h - 1, w - 4, c);
-    vline(x, y + 2, h - 4, c); vline(x + w - 1, y + 2, h - 4, c);
-    pixel(x + 1, y + 1, c); pixel(x + w - 2, y + 1, c);
-    pixel(x + 1, y + h - 2, c); pixel(x + w - 2, y + h - 2, c);
-}
-
-
 static void minimino(int px, int py, int piece) {
     #define MC 8
     for (int i = 0; i < 4; i++) {
@@ -418,10 +457,11 @@ static void minimino(int px, int py, int piece) {
     }
 }
 
-static void blox_render(Window *win, sbg_state_t *app, void *game_data, int gx, int gy) {
-    (void)win;
+static void render(SBG_state_t *app, void *game_data, const jame_view_t *view) {
     state_t *t = (state_t*)game_data;
     if (t->magic != MAGIC) return;
+    int gx = view->origin_x + view->board.x;
+    int gy = view->origin_y + view->board.y;
     int ox = gx + (280 - BOARD_W) / 2;
     int oy = gy + (280 - BOARD_H) / 2;
 
@@ -483,12 +523,13 @@ static void blox_render(Window *win, sbg_state_t *app, void *game_data, int gx, 
 
     
     if (!app->game_started || app->countdown > 0 || app->game_over) {
-        for (int oy2 = oy; oy2 < oy + BOARD_H; oy2 += 2)
+        for (int oy2 = oy; oy2 < oy + BOARD_H; oy2 += 2) {
             rect(ox, oy2, BOARD_W, 1, 0x040404u | (0xFFu<<24));
+        }
         int bw = 256, bh = 52, bx2 = ox - 8 - BOARD_W / 2, by2 = oy + BOARD_H/2 - 26;
         rect(bx2, by2, bw, bh, RGB(10,8,6)); 
-        rrect_border(bx2, by2, bw, bh, SBG_ORANGE); 
-        hline(bx2+2, by2+1, bw-4, SBG_ORANGE_HI); 
+        rrect_border(bx2, by2, bw, bh, SBG_ORANGE);
+        hline(bx2+2, by2+1, bw-4, SBG_ORANGE_HI);
         
         if (!app->game_started) { 
             text("WAITING", bx2+8, by2+10, SBG_TXT_MID, FONT_DEFAULT, 1); 
@@ -506,17 +547,17 @@ static void blox_render(Window *win, sbg_state_t *app, void *game_data, int gx, 
     }
 }
 
-static void blox_render_sidebar(Window *win, sbg_state_t *app, void *game_data, int spx, int spy) {
-    (void)win; (void)app; (void)game_data; (void)spx; (void)spy;
+static void render_sidebar(SBG_state_t *app, void *game_data, const jame_view_t *view) {
+    (void)app; (void)game_data; (void)view;
 }
 
-static void blox_handle_key(sbg_state_t *app, void *game_data, unsigned int key) {
+static void handle_input(SBG_state_t *app, void *game_data, const SBG_input_event_t *event) {
     state_t *t = (state_t*)game_data;
+    if (event->phase == SBG_INPUT_RELEASED) return;
     if (!app->game_started || app->countdown > 0 || app->game_over) return;
 
-    if (key == KEY_LEFT || key == KEY_RIGHT) {
-        int dir = (key == KEY_RIGHT) ? 1 : -1;
-        t->das_last_event = timer_ticks;
+    if (event->action_id == BLOX_INPUT_LEFT || event->action_id == BLOX_INPUT_RIGHT) {
+        int dir = (event->action_id == BLOX_INPUT_RIGHT) ? 1 : -1;
         if (t->das_dir != dir) {
             int nc = t->pc + dir;
             if (!collides(t, t->piece, t->rot, nc, t->pr)) { t->pc = nc; t->lock_active = 0; t->last_was_tspin = 0; }
@@ -525,13 +566,13 @@ static void blox_handle_key(sbg_state_t *app, void *game_data, unsigned int key)
         return;
     }
 
-    if (key == 'z' || key == 'Z') { try_rotate(t, -1); return; }
-    if (key == 'x' || key == 'X') { try_rotate(t, 1); return; }
-    if (key == 'a' || key == 'A') { try_rotate(t, -2); return; }
+    if (event->action_id == BLOX_INPUT_ROTATE_CCW) { try_rotate(t, -1); return; }
+    if (event->action_id == BLOX_INPUT_ROTATE_CW) { try_rotate(t, 1); return; }
+    if (event->action_id == BLOX_INPUT_ROTATE_180) { try_rotate(t, -2); return; }
 
-    if (key == ' ') { hard_drop(app, t); return; }
+    if (event->action_id == BLOX_INPUT_DROP) { hard_drop(app, t); return; }
 
-    if (key == KEY_LSHIFT) {
+    if (event->action_id == BLOX_INPUT_HOLD) {
         if (t->hold_used) return;
         int prev_hold = t->hold;
         t->hold = t->piece; t->hold_used = 1;
@@ -543,8 +584,18 @@ static void blox_handle_key(sbg_state_t *app, void *game_data, unsigned int key)
     }
 }
 
-static void blox_handle_mqtt(sbg_state_t *app, void *game_data,
-                               const char *subtopic, const uint8 *payload, uint16 len) {
+static const SBG_key_binding_t BLOX_KEY_BINDINGS[] = {
+    { KEY_LEFT, SCAN_CODE_KEY_LEFT, BLOX_INPUT_LEFT },
+    { KEY_RIGHT, SCAN_CODE_KEY_RIGHT, BLOX_INPUT_RIGHT },
+    { KEY_DOWN, SCAN_CODE_KEY_DOWN, BLOX_INPUT_DOWN },
+    { 'z', SCAN_CODE_KEY_Z, BLOX_INPUT_ROTATE_CCW },
+    { 'x', SCAN_CODE_KEY_X, BLOX_INPUT_ROTATE_CW },
+    { 'a', SCAN_CODE_KEY_A, BLOX_INPUT_ROTATE_180 },
+    { ' ', SCAN_CODE_KEY_SPACE, BLOX_INPUT_DROP },
+    { KEY_LSHIFT, SCAN_CODE_KEY_LEFT_SHIFT, BLOX_INPUT_HOLD }
+};
+
+static void handle_mqtt(SBG_state_t *app, void *game_data, const char *subtopic, const uint8 *payload, uint16 len) {
     state_t *t = (state_t*)game_data;
 
     if (strncmp(subtopic, "/start", 6) == 0) {
@@ -570,14 +621,16 @@ static void blox_handle_mqtt(sbg_state_t *app, void *game_data,
 
 static void blox_cleanup(void *game_data) { if (game_data) kfree(game_data); }
 
-game_contr_t g_sbg_blox = {
+jame_contr_t g_sbg_blox = {
     .id = "4-blox",
     .title = "4-BLOX",
     .init = init,
-    .tick = tick,
-    .render = blox_render,
-    .render_sidebar = blox_render_sidebar,
-    .handle_key = blox_handle_key,
-    .handle_mqtt = blox_handle_mqtt,
+    .update = tick,
+    .render = render,
+    .render_sidebar = render_sidebar,
+    .key_bindings = BLOX_KEY_BINDINGS,
+    .key_binding_count = sizeof(BLOX_KEY_BINDINGS) / sizeof(BLOX_KEY_BINDINGS[0]),
+    .input_handler = handle_input,
+    .mqtt_handler = handle_mqtt,
     .cleanup = blox_cleanup,
 };

@@ -6,10 +6,17 @@
 #define NO_INTERRUPT_HANDLERS 256
 
 typedef struct {
+#if defined(__x86_64__)
+    uint64 r15, r14, r13, r12, r11, r10, r9, r8;
+    uint64 edi, esi, ebp, edx, ecx, ebx, eax;
+    uint64 int_no, err_code;
+    uint64 rip, cs, rflags;
+#else
     uint32 ds;
     uint32 edi, esi, ebp, esp, ebx, edx, ecx, eax; // pushed by pusha
     uint32 int_no, err_code;
     uint32 eip, cs, eflags, useresp, ss; // pushed by processor
+#endif
 } REGISTERS;
 
 typedef struct {

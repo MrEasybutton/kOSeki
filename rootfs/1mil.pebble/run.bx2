@@ -1,0 +1,20 @@
+OFFCOLLAB PON;
+
+PON.window("CONGRATULATIONS BIBOO :D", 414, 414);
+
+RUFF biboo = PON.rgb(210, 166, 228);
+
+PON.rect(0, 0, 410, 390, biboo);
+
+PON.text("hi biboo! BEEG CONGRATS on 1 million pebbles!", 10, 10, PON.rgb(0, 0, 0), FLUFFY);
+PON.text("Here's to even more cute, funny and memeworthy streams! :D", 10, 45, PON.rgb(0, 0, 0), FLUFFY);
+PON.text("the first image ever displayed in kOSeki!!1! <--", 272, 288, PON.rgb(0, 0, 0), FLUFFY);
+
+RUFFIAN action() {
+    PON.text(":D", 200, 92, PON.rgb(102, 0, 167), FUZZY);
+}
+
+PON.button("OMEDETOU~", 10, 86, 184, 28, action);
+PON.image("BIBOO256.WAH", 10, 122, 0, 0);
+
+BAU "init done";

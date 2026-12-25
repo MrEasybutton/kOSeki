@@ -2,6 +2,6 @@
 #define WAHtercolour_H
 #include "types.h"
 
-void launch_wahtercolour(const char* filename);
+void launch_WAHtercolour(const char* filename);
 
 #endif

@@ -10,6 +10,11 @@ struct PON_Comp;
 typedef void (*draw_cb_t)(struct PON_Comp* comp, int abs_x, int abs_y);
 typedef void (*event_cb_t)(struct PON_Comp* comp, int rel_x, int rel_y);
 
+typedef struct {
+    const char* label;
+    event_cb_t action;
+} PON_MenuItem;
+
 typedef enum {
     COMP_GENERIC,
     COMP_BUTTON,
@@ -49,6 +54,7 @@ typedef struct PON_Comp {
     event_cb_t on_mouse_up;
     event_cb_t on_mouse_enter;
     event_cb_t on_mouse_leave;
+    event_cb_t on_submit;
     void (*on_key_press)(struct PON_Comp* comp, unsigned int key);
 } PON_Comp;
 
@@ -81,12 +87,14 @@ typedef struct {
     int max_len;
     uint32 bg_color;
     uint32 text_color;
+    int cursor_pos;
 } PON_TextField_d;
 
 typedef struct {
     int* value;
     int min_v, max_v, step;
     PON_Comp* field; //refresh on inc/dec
+    void (*on_change)(void);
 } Stepper;
 
 typedef enum {
@@ -107,6 +115,7 @@ void PON_free(PON_Comp* comp);
 PON_Comp* BUTTON(int x, int y, int w, int h, const char* label, event_cb_t action);
 PON_Comp* PANEL(int x, int y, int w, int h, uint32 color);
 PON_Comp* TEXT(int x, int y, const char* str, uint32 color);
+PON_Comp* MENU(int x, int y, const PON_MenuItem* items, int item_count);
 
 void update_str(PON_Comp* comp, const char* str);
 PON_Comp* TEXTFIELD(int x, int y, int w, int h, int max_len);

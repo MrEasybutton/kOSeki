@@ -51,11 +51,13 @@ extern uint8 g_video_mode;
 
 void init_txt();
 void init_gui();
+void panic_splash(void);
 void trim_pbsh_buf(char* buf, int* term_len);
+
 void wllp_rendcache(void);
+void wllp_rendcache_region(int x, int y, int width, int height);
 void sys_cleanup();
 
-void set_wallpaper(const char* path);
+void set_wllp(const char* path);
 
 #endif
-

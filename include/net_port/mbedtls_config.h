@@ -7,7 +7,7 @@ void* mbedtls_calloc(size_t nmemb, size_t size);
 void mbedtls_free(void* ptr);
 uint32_t mbedtls_time(uint32_t* t);
 
-//sys support
+// sys support // *gpt
 #define MBEDTLS_HAVE_ASM
 #define MBEDTLS_PLATFORM_C
 #define MBEDTLS_PLATFORM_MEMORY
@@ -76,7 +76,6 @@ uint32_t mbedtls_time(uint32_t* t);
 #define MBEDTLS_PLATFORM_TIME_MACRO mbedtls_time
 #undef MBEDTLS_HAVE_TIME_DATE
 
-// for altcp_tls_mbedtls.c
 #define MBEDTLS_SSL_KEEP_PEER_CERTIFICATE
 #define MBEDTLS_SSL_SERVER_NAME_INDICATION
 

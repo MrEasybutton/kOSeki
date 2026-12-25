@@ -7,7 +7,6 @@
 #include "string.h"
 #include "ac97.h"
 #include "serial.h"
-#include "CLStudio.h"
 
 //this palette is largely gpt'd
 #define CLP_COLOR_SHELL         RGB(214,   6,  96)
@@ -31,10 +30,6 @@
 #define CLP_COLOR_BTN_PRESSED   RGB(220, 208, 180)
 #define CLP_COLOR_BTN_HOVER     RGB(255, 248, 228)
 #define CLP_COLOR_BTN_ACTIVE    RGB(255, 210, 232)
-#define CLP_COLOR_TEXT_DARK     RGB( 80,  20,  48)
-#define CLP_COLOR_TEXT_LABEL    RGB(214,   6,  96)
-#define CLP_COLOR_TEXT_DIM      RGB(160, 120, 140)
-#define CLP_COLOR_SCREW         RGB(190, 175, 140)
 
 #define WIN_BORDER 2
 #define TITLEBAR_H 20
@@ -78,36 +73,18 @@ typedef struct {
     PON_Comp* root;
 } clp_state_t;
 
-static inline void hline(int x, int y, int w, uint32 c) { rect(x, y, w, 1, c); }
-static inline void vline(int x, int y, int h, uint32 c) { rect(x, y, 1, h, c); }
-
-static void bevel_raised(int x, int y, int w, int h, uint32 hi, uint32 sha) {
-    hline(x, y, w, hi);
-    hline(x, y + 1, w - 1, hi);
-    vline(x, y, h, hi);
-    vline(x + 1, y + 1, h - 2, hi);
-    
-    hline(x + 1, y + h - 2, w - 1, sha);
-    hline(x, y + h - 1, w, sha);
-    vline(x + w - 2, y + 1, h - 1, sha);
-    vline(x + w - 1, y, h, sha);
-}
-static void bevel_inset(int x, int y, int w, int h, uint32 hi, uint32 sha) {
-    bevel_raised(x, y, w, h, sha, hi);
-}
-
-static void draw_shell(int cx, int cy, int cw, int ch) {
-    rect(cx, cy, cw, ch, CLP_COLOR_SHELL);
-    bevel_raised(cx, cy, cw, ch, CLP_COLOR_SHELL_HI, CLP_COLOR_SHELL_SHADOW);
-}
-
 static const int spoke_dirs[3][6] = {
     { 100, 0, -50, 87, -50, -87 },
     { 77, 64, -94, 34, 17, -98 },
     { 17, 98, -94, -34, 77, -64 },
 };
 
-static void draw_reel(int cx, int cy, int r, int frame) {
+static void shell(int cx, int cy, int cw, int ch) {
+    rect(cx, cy, cw, ch, CLP_COLOR_SHELL);
+    bevel_raised(cx, cy, cw, ch, CLP_COLOR_SHELL_HI, CLP_COLOR_SHELL_SHADOW);
+}
+
+static void reel(int cx, int cy, int r, int frame) {
     int inner = r - 4;
     if (inner < 2) inner = 2;
 
@@ -116,8 +93,7 @@ static void draw_reel(int cx, int cy, int r, int frame) {
             int d2 = dx * dx + dy * dy;
             if (d2 > r * r) continue;
             if (d2 > inner * inner) {
-                uint32 c = (dy < 0 || (dy == 0 && dx < 0))
-                           ? CLP_COLOR_REEL_RING : CLP_COLOR_REEL_SHADOW;
+                uint32 c = (dy < 0 || (dy == 0 && dx < 0)) ? CLP_COLOR_REEL_RING : CLP_COLOR_REEL_SHADOW;
                 pixel(cx + dx, cy + dy, c);
             } else {
                 pixel(cx + dx, cy + dy, CLP_COLOR_REEL_BODY);
@@ -129,9 +105,7 @@ static void draw_reel(int cx, int cy, int r, int frame) {
         int dxi = spoke_dirs[frame][i * 2];
         int dyi = spoke_dirs[frame][i * 2 + 1];
         for (int s = 2; s <= inner - 1; s++) {
-            pixel(cx + (s * dxi) / 100,
-                  cy + (s * dyi) / 100,
-                  CLP_COLOR_REEL_HUB);
+            pixel(cx + (s * dxi) / 100, cy + (s * dyi) / 100, CLP_COLOR_REEL_HUB);
         }
     }
 
@@ -140,8 +114,7 @@ static void draw_reel(int cx, int cy, int r, int frame) {
     pixel(cx + 2, cy + 2, CLP_COLOR_REEL_SHADOW);
 }
 
-static void draw_casswin(int ax, int ay,
-                                  int prog_num, int prog_den, int frame) {
+static void cassette(int ax, int ay, int prog_num, int prog_den, int frame) {
     rect(ax + CLP_TAPE_X, ay + CLP_TAPE_Y, CLP_TAPE_W, CLP_TAPE_H, CLP_COLOR_TAPE_BG);
     bevel_inset(ax + CLP_TAPE_X, ay + CLP_TAPE_Y, CLP_TAPE_W, CLP_TAPE_H,
                 CLP_COLOR_SHELL_HI, CLP_COLOR_SHELL_SHADOW);
@@ -171,8 +144,8 @@ static void draw_casswin(int ax, int ay,
     int rcx = ax + CLP_TAPE_X + CLP_REEL_RIGHT_OX;
     int rcy = ay + CLP_TAPE_Y + CLP_REEL_OY;
 
-    draw_reel(lcx, rcy, left_r, frame);
-    draw_reel(rcx, rcy, right_r, (frame + 1) % 3);
+    reel(lcx, rcy, left_r, frame);
+    reel(rcx, rcy, right_r, (frame + 1) % 3);
 
     int tx0 = lcx + left_r;
     int tx1 = rcx - right_r;
@@ -182,10 +155,9 @@ static void draw_casswin(int ax, int ay,
     }
 }
 
-static void draw_progress_track(int ax, int ay, int prog_num, int prog_den) {
+static void progress(int ax, int ay, int prog_num, int prog_den) {
     rect(ax + CLP_TRACK_X, ay + CLP_TRACK_Y, CLP_TRACK_W, CLP_TRACK_H, CLP_COLOR_TRACK_BG);
-    bevel_inset(ax + CLP_TRACK_X, ay + CLP_TRACK_Y, CLP_TRACK_W, CLP_TRACK_H,
-                CLP_COLOR_PANEL_HI, CLP_COLOR_PANEL_SHADOW);
+    bevel_inset(ax + CLP_TRACK_X, ay + CLP_TRACK_Y, CLP_TRACK_W, CLP_TRACK_H, CLP_COLOR_PANEL_HI, CLP_COLOR_PANEL_SHADOW);
 
     if (prog_den > 0 && prog_num > 0) {
         int fill_w = (int)(((uint64)prog_num * (uint64)(CLP_TRACK_W - 4)) / prog_den);
@@ -199,11 +171,11 @@ static void draw_progress_track(int ax, int ay, int prog_num, int prog_den) {
     }
 }
 
-static void draw_clp_shell(PON_Comp* comp, int ax, int ay) {
-    draw_shell(ax, ay, comp->width, comp->height);
+static void clp_shell(PON_Comp* comp, int ax, int ay) {
+    shell(ax, ay, comp->width, comp->height);
 }
 
-static void draw_clp_panel(PON_Comp* comp, int ax, int ay) {
+static void clp_panel(PON_Comp* comp, int ax, int ay) {
     rect(ax, ay, comp->width, comp->height, CLP_COLOR_PANEL);
     bevel_raised(ax, ay, comp->width, comp->height, CLP_COLOR_PANEL_HI, CLP_COLOR_PANEL_SHADOW);
 }
@@ -220,8 +192,8 @@ static void draw_cass(PON_Comp* comp, int ax, int ay) {
         }
     }
 
-    draw_casswin(ax, ay, (int)prog_cur, (int)prog_tot, state->reel_frame);
-    draw_progress_track(ax, ay, (int)prog_cur, (int)prog_tot);
+    cassette(ax, ay, (int)prog_cur, (int)prog_tot, state->reel_frame);
+    progress(ax, ay, (int)prog_cur, (int)prog_tot);
     
     const char* fname = state->current_file ? state->current_file : "...";
     const char* slash = strrchr(fname, '/');
@@ -235,17 +207,11 @@ static void draw_cass(PON_Comp* comp, int ax, int ay) {
         fname = display_name;
     }
 
-    text(fname,
-        ax + CLP_FNAME_X,
-        ay + CLP_FNAME_Y,
-        RGBA(245, 225, 240, 255),
-        FONT_KALNIA,
-        TRUE);
+    text(fname, ax + CLP_FNAME_X, ay + CLP_FNAME_Y, RGBA(245, 225, 240, 255), FONT_KALNIA, TRUE);
 }
 
-static void draw_clp_button(PON_Comp* comp, int ax, int ay) {
+static void clp_button(PON_Comp* comp, int ax, int ay) {
     PON_Button_d* data = (PON_Button_d*)comp->data;
-    clp_state_t* state = (clp_state_t*)comp->appdata;
     
     CLPBtnState btn_state = CLP_BTN_STATE_NORMAL;
     if (comp->pressed) btn_state = CLP_BTN_STATE_PRESSED;
@@ -270,33 +236,30 @@ static void draw_clp_button(PON_Comp* comp, int ax, int ay) {
 
     rect(ax, ay, comp->width, comp->height, face);
 
-    if (btn_state == CLP_BTN_STATE_PRESSED)
-        bevel_inset(ax, ay, comp->width, comp->height, sha, hi);
-    else
-        bevel_raised(ax, ay, comp->width, comp->height, hi, sha);
+    if (btn_state == CLP_BTN_STATE_PRESSED) bevel_inset(ax, ay, comp->width, comp->height, sha, hi);
+    else bevel_raised(ax, ay, comp->width, comp->height, hi, sha);
 
     int accent_y = (btn_state == CLP_BTN_STATE_PRESSED) ? ay + 3 : ay + 2;
     hline(ax + 3, accent_y, comp->width - 6, CLP_COLOR_SHELL);
 
     if (data->label) {
         int off = (btn_state == CLP_BTN_STATE_PRESSED) ? 1 : 0;
-        uint32 tc = (btn_state == CLP_BTN_STATE_ACTIVE) ? CLP_COLOR_TEXT_LABEL : CLP_COLOR_TEXT_DARK;
+        uint32 tc = (btn_state == CLP_BTN_STATE_ACTIVE) ? RGB(214, 6, 96) : RGB(80, 20, 48);
         int llen = strlen(data->label);
         text(data->label, ax + (comp->width - llen * 7) / 2 + off, ay + comp->height / 2 - 5 + off, tc, FONT_KALNIA, TRUE);
     }
 }
 
-static void clp_renderer(struct Window* win) {
+static void render_CLStudio(struct Window* win) {
     Process* p = get_process(win->pid);
     if (!p || !p->data) return;
     clp_state_t* state = (clp_state_t*)p->data;
     if (!state->root) return;
 
-    if (state->is_playing)
-        state->reel_frame = (state->reel_frame + 1) % 3;
+    if (state->is_playing) state->reel_frame = (state->reel_frame + 1) % 3;
 
     int content_x = win->x + WIN_BORDER;
-    int content_y = win->y + TITLEBAR_H;
+    int content_y = win->y + TITLEBAR_H + WIN_BORDER;
     
     PON_render(state->root, content_x, content_y);
 }
@@ -331,8 +294,9 @@ static void clp_m_down(struct Window* win, int x, int y) {
     clp_state_t* state = (clp_state_t*)p->data;
     if (!state->root) return;
 
-    if (handle_mouse(state->root, win->x + WIN_BORDER, win->y + TITLEBAR_H, 
-                         win->x + WIN_BORDER + x, win->y + TITLEBAR_H + y, PON_MOUSE_DOWN)) {
+    if (handle_mouse(state->root, win->x + WIN_BORDER, win->y + TITLEBAR_H + WIN_BORDER,
+                     win->x + WIN_BORDER + x, win->y + TITLEBAR_H + WIN_BORDER + y,
+                     PON_MOUSE_DOWN)) {
         is_dirty(TRUE);
     }
 }
@@ -343,8 +307,9 @@ static void clp_m_up(struct Window* win, int x, int y) {
     clp_state_t* state = (clp_state_t*)p->data;
     if (!state->root) return;
 
-    if (handle_mouse(state->root, win->x + WIN_BORDER, win->y + TITLEBAR_H, 
-                         win->x + WIN_BORDER + x, win->y + TITLEBAR_H + y, PON_MOUSE_UP)) {
+    if (handle_mouse(state->root, win->x + WIN_BORDER, win->y + TITLEBAR_H + WIN_BORDER,
+                     win->x + WIN_BORDER + x, win->y + TITLEBAR_H + WIN_BORDER + y,
+                     PON_MOUSE_UP)) {
         is_dirty(TRUE);
     }
 }
@@ -355,8 +320,9 @@ static void clp_m_move(struct Window* win, int x, int y) {
     clp_state_t* state = (clp_state_t*)p->data;
     if (!state->root) return;
 
-    if (handle_mouse(state->root, win->x + WIN_BORDER, win->y + TITLEBAR_H, 
-                         win->x + WIN_BORDER + x, win->y + TITLEBAR_H + y, PON_MOUSE_MOVE)) {
+    if (handle_mouse(state->root, win->x + WIN_BORDER, win->y + TITLEBAR_H + WIN_BORDER,
+                     win->x + WIN_BORDER + x, win->y + TITLEBAR_H + WIN_BORDER + y,
+                     PON_MOUSE_MOVE)) {
         is_dirty(TRUE);
     }
 }
@@ -373,12 +339,11 @@ static void clp_on_close(struct Window* win) {
     }
 }
 
-void launch_clp(const char* filename) {
+void launch_CLPlayer(const char* filename) {
     Process* p = create_process("CLPlayer");
     if (!p) return;
 
-    clp_state_t* state =
-        (clp_state_t*)kmalloc(sizeof(clp_state_t));
+    clp_state_t* state = (clp_state_t*)kmalloc(sizeof(clp_state_t));
     memset(state, 0, sizeof(clp_state_t));
     state->voice_handle = -1;
 
@@ -390,12 +355,12 @@ void launch_clp(const char* filename) {
     int win_w = CLP_WIN_W;
     int win_h = CLP_WIN_H;
     
-    state->root = PANEL(0, 2, win_w - 4, win_h - TITLEBAR_H - 4, CLP_COLOR_SHELL);
-    state->root->draw = draw_clp_shell;
+    state->root = PANEL(0, 0, win_w - 4, win_h - TITLEBAR_H - 4, CLP_COLOR_SHELL);
+    state->root->draw = clp_shell;
     state->root->appdata = state;
 
     PON_Comp* panel = PANEL(6, 6, win_w - 16, win_h - TITLEBAR_H - 16, CLP_COLOR_PANEL);
-    panel->draw = draw_clp_panel;
+    panel->draw = clp_panel;
     PON_child(state->root, panel);
 
     PON_Comp* cassette = PON_summon(COMP_GENERIC, 2, 2, panel->width - 4, 90);
@@ -404,12 +369,12 @@ void launch_clp(const char* filename) {
     PON_child(panel, cassette);
 
     PON_Comp* btn_play = BUTTON(10, 94, CLP_BTN_W, CLP_BTN_H, "PLAY", on_play_click);
-    btn_play->draw = draw_clp_button;
+    btn_play->draw = clp_button;
     btn_play->appdata = state;
     PON_child(panel, btn_play);
 
     PON_Comp* btn_stop = BUTTON(174, 94, CLP_BTN_W, CLP_BTN_H, "STOP", on_stop_click);
-    btn_stop->draw = draw_clp_button;
+    btn_stop->draw = clp_button;
     btn_stop->appdata = state;
     PON_child(panel, btn_stop);
 
@@ -421,7 +386,7 @@ void launch_clp(const char* filename) {
         return; 
     }
 
-    win->content_renderer = clp_renderer;
+    win->content_renderer = render_CLStudio;
     win->on_mouse_down = clp_m_down;
     win->on_mouse_move = clp_m_move;
     win->on_mouse_up = clp_m_up;

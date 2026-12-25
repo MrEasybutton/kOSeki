@@ -57,4 +57,21 @@ float logf(float x);
 float log10f(float x);
 float atan2(float y, float x);
 
+typedef struct { float x, y, z; } Vec3f;
+
+#define V3(x, y, z) ((Vec3f){ x, y, z })
+static inline Vec3f V3_ADD(Vec3f a, Vec3f b) { return V3(a.x + b.x, a.y + b.y, a.z + b.z); }
+static inline Vec3f V3_SUB(Vec3f a, Vec3f b) { return V3(a.x - b.x, a.y - b.y, a.z - b.z); }
+static inline Vec3f V3_SCALE(Vec3f a, float t) { return V3(a.x * t, a.y * t, a.z * t); }
+static inline Vec3f V3_MUL(Vec3f a, Vec3f b) { return V3(a.x * b.x, a.y * b.y, a.z * b.z); }
+static inline float V3_DOT(Vec3f a, Vec3f b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline Vec3f V3_CROSS(Vec3f a, Vec3f b) { return V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+static inline Vec3f V3_NORM(Vec3f a) { float l = sqrt(V3_DOT(a, a)); if (l < 1e-5f) l = 1e-5f; return V3_SCALE(a, 1.0f / l); }
+static inline Vec3f V3_REFL(Vec3f d, Vec3f n) { return V3_SUB(d, V3_SCALE(n, 2.0f * V3_DOT(d, n))); }
+static inline Vec3f V3_AT(Vec3f o, Vec3f d, float t) { return V3_ADD(o, V3_SCALE(d, t)); }
+
+float fminf(float a, float b);
+float clampf(float x, float a, float b);
+float smoothstepf(float a, float b, float x);
+uint32 col_to_u32(Vec3f c);
 #endif

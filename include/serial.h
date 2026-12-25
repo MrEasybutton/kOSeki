@@ -19,4 +19,10 @@ void serial_putc(char c);
 void serial_puts(const char *s);
 void kprint(const char *format, ...);
 
+#define SERIAL_LOG_LINE_COUNT 128
+#define SERIAL_LOG_LINE_LENGTH 128
+
+int serial_log_count(void);
+BOOL serial_log_get(int index, char* out, int out_size);
+
 #endif

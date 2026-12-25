@@ -53,6 +53,7 @@ void pmm_init(PMM_PHYSICAL_ADDRESS bitmap, uint32 total_memory_size);
 void pmm_init_region(PMM_PHYSICAL_ADDRESS base, uint32 region_size);
 void pmm_deinit_region(PMM_PHYSICAL_ADDRESS base, uint32 region_size);
 
+uint32 pmm_count_free_in(PMM_PHYSICAL_ADDRESS base, uint32 size);
 void* pmm_alloc_block();
 void pmm_free_block(void* p);
 void* pmm_alloc_blocks(uint32 size);

@@ -18,7 +18,6 @@ extern void *bios32_int_number_ptr;
 
 #define BIOS_CONVENTIONAL_MEMORY 0x1000
 
-
 // https://en.wikipedia.org/wiki/BIOS_interrupt_call
 
 void bios32_init();

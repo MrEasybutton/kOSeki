@@ -19,7 +19,6 @@
 #define PS2_CMD_PORT 0x64
 #define MOUSE_DATA_PORT 0x60
 
-
 typedef struct {
     uint8 left_button: 1;
     uint8 right_button: 1;
@@ -31,16 +30,29 @@ typedef struct {
     uint8 y_overflow: 1;
 } MOUSE_STATUS;
 
+typedef enum {
+    NONE,
+    RESIZE_HORZ,
+    RESIZE_VERT,
+    RESIZE_DIAG
+} RESIZE_TYPE;
 
+BOOL mouse_set_abs(BOOL enable);
 void mouse_init();
 
 int mouse_getx();
 int mouse_gety();
+int mouse_take_wheel_delta();
 int g_mouse_dx;
 int g_mouse_dy;
+extern int g_mouse_sens;
 
 void m_render(int x, int y);
+void bae_get_some_help(BOOL enabled);
+BOOL resize_cursor(RESIZE_TYPE cursor, BOOL flip_x, BOOL flip_y);
 
 extern MOUSE_STATUS g_status;
+extern BOOL g_r_clicked;
+extern BOOL g_r_edge;
 
 #endif

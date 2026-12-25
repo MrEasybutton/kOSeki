@@ -7,7 +7,7 @@
 typedef struct {
     uint32 color;
     BOOL bold;
-    BOOL in_ignored_tag; // script, style, head, select will be ignored, add in v3.1
+    BOOL ignore;
     int scale;
     char* link_url;
     int current_form_id;
@@ -141,8 +141,7 @@ static void bg_resolve(const char* tname, const char* tp, BOOL* has_bg, uint32* 
 static int decode_entity(const char* p, char* out, int* src_advance)
 {
     int len = 0;
-    while (p[len] && p[len] != ';' && p[len] != '<' && p[len] != '&' && len < 16)
-        len++;
+    while (p[len] && p[len] != ';' && p[len] != '<' && p[len] != '&' && len < 16) len++;
 
     int has_semi = (p[len] == ';');
     *src_advance = len + (has_semi ? 1 : 0);
@@ -214,9 +213,7 @@ static BOOL is_void_element(const char* tname) {
     static const char* voids[] = {
         "br", "img", "input", "hr", "meta", "link", "area", "base",
         "col", "embed", "source", "track", "wbr", "param",
-        "script", "style", "select", "noscript", "iframe",
-        "svg", "math", "canvas", "video", "audio", "object",
-        "template", "textarea", "title", "button", NULL
+        NULL
     };
     for (int i = 0; voids[i]; i++) if (strcmp(tname, voids[i]) == 0) return TRUE;
     return FALSE;
@@ -374,6 +371,55 @@ static void decode_entities(char* s) {
     *dst = '\0';
 }
 
+static void extract_button_text(const char* src, int len, char* out, int out_len) {
+    int oi = 0;
+    BOOL in_tag = FALSE;
+    BOOL in_svg = FALSE;
+    BOOL pending_space = FALSE;
+
+    for (int i = 0; i < len && oi < out_len - 1; i++) {
+        if (!in_svg && src[i] == '<') {
+            int remaining = len - i;
+            if (remaining >= 4 &&
+                (src[i + 1] == 's' || src[i + 1] == 'S') &&
+                (src[i + 2] == 'v' || src[i + 2] == 'V') &&
+                (src[i + 3] == 'g' || src[i + 3] == 'G')) {
+                in_svg = TRUE;
+            }
+            in_tag = TRUE;
+            continue;
+        }
+        if (in_svg) {
+            if (src[i] == '<' && i + 5 < len &&
+                src[i + 1] == '/' &&
+                (src[i + 2] == 's' || src[i + 2] == 'S') &&
+                (src[i + 3] == 'v' || src[i + 3] == 'V') &&
+                (src[i + 4] == 'g' || src[i + 4] == 'G')) {
+                in_svg = FALSE;
+                in_tag = TRUE;
+            }
+            continue;
+        }
+        if (in_tag) {
+            if (src[i] == '>') in_tag = FALSE;
+            continue;
+        }
+
+        char c = src[i];
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+            pending_space = (oi > 0);
+            continue;
+        }
+        if (pending_space && oi > 0 && oi < out_len - 1) {
+            out[oi++] = ' ';
+            pending_space = FALSE;
+        }
+        out[oi++] = c;
+    }
+    out[oi] = '\0';
+    decode_entities(out);
+}
+
 static void tag_tolower(const char* tag, char* out, int out_len) {
     int i = 0;
     while (tag[i] && tag[i] != ' ' && tag[i] != '\t' && tag[i] != '/' && i < out_len - 1) {
@@ -398,7 +444,7 @@ void html_parse(const char* html, RenderList* list) {
     ParserState state = {
         .color = RGB(20, 20, 20),
         .bold = FALSE,
-        .in_ignored_tag = FALSE,
+        .ignore = FALSE,
         .scale = 1,
         .link_url = NULL,
         .current_form_id = -1,
@@ -407,7 +453,6 @@ void html_parse(const char* html, RenderList* list) {
     const char* p = html;
     char buffer[2048];
     int buf_idx = 0;
-    // wanna collapse the whitespaces
     BOOL last_was_space = TRUE;
 
 #define FLUSH_TEXT() do { \
@@ -415,7 +460,7 @@ void html_parse(const char* html, RenderList* list) {
         buf_idx--; \
         last_was_space = TRUE; \
     } \
-    if (buf_idx > 0 && !state.in_ignored_tag && \
+    if (buf_idx > 0 && !state.ignore && \
         list->count < MAX_RENDER_ELEMENTS) { \
         RenderElement* _el = &list->elements[list->count++]; \
         memset(_el, 0, sizeof(*_el)); \
@@ -436,7 +481,7 @@ void html_parse(const char* html, RenderList* list) {
     last_was_space = TRUE; \
 } while (0) 
     while (*p && list->count < MAX_RENDER_ELEMENTS) {
-        if (*p == '&' && !state.in_ignored_tag) {
+        if (*p == '&' && !state.ignore) {
             p++;
             char decoded[8];
             int advance = 0;
@@ -452,6 +497,13 @@ void html_parse(const char* html, RenderList* list) {
         }
 
         if (*p == '<') {
+            if (strncmp(p, "<!--", 4) == 0) {
+                p += 4;
+                while (*p && !(p[0] == '-' && p[1] == '-' && p[2] == '>')) p++;
+                if (*p) p += 3;
+                last_was_space = TRUE;
+                continue;
+            }
             FLUSH_TEXT();
             p++;
 
@@ -520,13 +572,12 @@ void html_parse(const char* html, RenderList* list) {
                 continue;
             }
 
-            // not rendered but need to suppress so we can still find the style
             if (!is_close && strcmp(tname, "head") == 0) {
-                state.in_ignored_tag = TRUE;
+                state.ignore = TRUE;
                 continue;
             }
             if (is_close && strcmp(tname, "head") == 0) {
-                state.in_ignored_tag = FALSE;
+                state.ignore = FALSE;
                 continue;
             }
 
@@ -575,16 +626,14 @@ void html_parse(const char* html, RenderList* list) {
                 while (*p && *p != '<') p++;
 
             } else if (strcmp(tname, "br") == 0 ||
-                    strcmp(tname, "p") == 0 ||
+                    strcmp(tname, "hr") == 0 ||
+                    (!is_close && (strcmp(tname, "p") == 0 ||
                     strcmp(tname, "div") == 0 ||
                     strcmp(tname, "ul") == 0 ||
                     strcmp(tname, "ol") == 0 ||
                     strcmp(tname, "dl") == 0 ||
                     strcmp(tname, "table") == 0 ||
                     strcmp(tname, "tr") == 0 ||
-                    strcmp(tname, "td") == 0 ||
-                    strcmp(tname, "th") == 0 ||
-                    strcmp(tname, "hr") == 0 ||
                     strcmp(tname, "nav") == 0 ||
                     strcmp(tname, "header") == 0 ||
                     strcmp(tname, "footer") == 0 ||
@@ -599,11 +648,11 @@ void html_parse(const char* html, RenderList* list) {
                     strcmp(tname, "summary") == 0 ||
                     strcmp(tname, "dialog") == 0 ||
                     strcmp(tname, "address") == 0 ||
-                    strcmp(tname, "menu") == 0) {
+                    strcmp(tname, "menu") == 0))) {
                 emit_newline(list);
                 last_was_space = TRUE;
 
-            } else if (strcmp(tname, "li") == 0) {
+            } else if (!is_close && strcmp(tname, "li") == 0) {
                 emit_newline(list);
                 if (list->count < MAX_RENDER_ELEMENTS) {
                     RenderElement* el = &list->elements[list->count++];
@@ -618,11 +667,11 @@ void html_parse(const char* html, RenderList* list) {
                 }
                 last_was_space = TRUE;
 
-            } else if (strcmp(tname, "dt") == 0) {
+            } else if (!is_close && strcmp(tname, "dt") == 0) {
                 emit_newline(list);
                 last_was_space = TRUE;
 
-            } else if (strcmp(tname, "dd") == 0) {
+            } else if (!is_close && strcmp(tname, "dd") == 0) {
                 emit_newline(list);
                 if (list->count < MAX_RENDER_ELEMENTS) {
                     RenderElement* el = &list->elements[list->count++];
@@ -668,8 +717,6 @@ void html_parse(const char* html, RenderList* list) {
                                     strcmp(tname, "mark") == 0 ||
                                     strcmp(tname, "var") == 0)) {
                 state.bold = FALSE;
-
-            // treating inline code as text rn, add in v3.1
             } else if (!is_close && (strcmp(tname, "code") == 0 ||
                                     strcmp(tname, "kbd") == 0 ||
                                     strcmp(tname, "samp") == 0 ||
@@ -711,6 +758,8 @@ void html_parse(const char* html, RenderList* list) {
                     extract_attr_buf(tp, "name", el->field_name, sizeof(el->field_name));
                     extract_attr_buf(tp, "value", el->field_value, sizeof(el->field_value));
                     extract_attr_buf(tp, "placeholder", el->placeholder, sizeof(el->placeholder));
+                    decode_entities(el->field_value);
+                    decode_entities(el->placeholder);
                     char size_str[16]; extract_attr_buf(tp, "size", size_str, sizeof(size_str));
                     int size_chars = size_str[0] ? (int)strtol(size_str, NULL, 10) : 20;
                     el->input_width = size_chars * 8 + 10;
@@ -752,23 +801,21 @@ void html_parse(const char* html, RenderList* list) {
                     el->form_id = state.current_form_id;
                     extract_attr_buf(tp, "name", el->field_name, sizeof(el->field_name));
                     extract_attr_buf(tp, "value", el->field_value, sizeof(el->field_value));
-                    if (el->field_value[0] == '\0') { // fixed so actual button text is not ignored
-                        const char* s = content_start;
-                        const char* e = content_start + inner_len;
-                        while (s < e && (*s == ' ' || *s == '\n' || *s == '\t' || *s == '\r')) s++;
-                        while (e > s && (e[-1] == ' ' || e[-1] == '\n' || e[-1] == '\t' || e[-1] == '\r')) e--;
-                        int fl = (int)(e - s);
-                        if (fl > (int)sizeof(el->field_value) - 1) fl = (int)sizeof(el->field_value) - 1;
-                        memcpy(el->field_value, s, fl);
-                        el->field_value[fl] = '\0';
-                        decode_entities(el->field_value);
+                    if (el->field_value[0] == '\0') {
+                        extract_button_text(content_start, inner_len,
+                                            el->field_value, sizeof(el->field_value));
                         if (el->field_value[0] == '\0') strcpy(el->field_value, "Submit");
                     }
+                    decode_entities(el->field_value);
                     el->input_width = 80;
                 }
 
                 while (*p && *p != '>') p++;
                 if (*p == '>') p++;
+                if (style_stack_d > 0) {
+                    style_stack_d--;
+                    state.color = style_stack[style_stack_d].color;
+                }
                 last_was_space = TRUE;
 
             } else if (!is_close && strcmp(tname, "img") == 0) {
@@ -794,7 +841,7 @@ void html_parse(const char* html, RenderList* list) {
             continue;
         }
 
-        if (!state.in_ignored_tag) {
+        if (!state.ignore) {
             char c = *p;
 
             // collapse ws

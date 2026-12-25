@@ -377,8 +377,7 @@ static inline int ocean_wave(int x) {
     return 0;
 }
 
-void bg(int start_x, int start_y, int width, int height)
-{
+void bg(int start_x, int start_y, int width, int height) {
     const uint8 top_r = 18;
     const uint8 top_g = 95;
     const uint8 top_b = 140;
@@ -387,87 +386,42 @@ void bg(int start_x, int start_y, int width, int height)
     const uint8 bottom_g = 35;
     const uint8 bottom_b = 70;
 
-    for (int y = 0; y < height; y++)
-    {
-        int r = top_r +
-            ((bottom_r - top_r) * y) / height;
-
-        int g = top_g +
-            ((bottom_g - top_g) * y) / height;
-
-        int b = top_b +
-            ((bottom_b - top_b) * y) / height;
-
-        rect(
-            start_x,
-            start_y + y,
-            width,
-            1,
-            RGB(r, g, b)
-        );
+    for (int y = 0; y < height; y++) {
+        int r = top_r + ((bottom_r - top_r) * y) / height;
+        int g = top_g + ((bottom_g - top_g) * y) / height;
+        int b = top_b + ((bottom_b - top_b) * y) / height;
+        rect(start_x, start_y + y, width, 1, RGB(r, g, b));
     }
 
-    const uint32 ocean_color =
-        RGB(28, 135, 180);
-
-    for (int x = 0; x < width; x++)
-    {
-        int surface =
-            OCEAN_SURFACE_Y + ocean_wave(x);
-
-        if (surface < height)
-        {
-            rect(
-                start_x + x,
-                start_y + surface,
-                1,
-                height - surface,
-                ocean_color
-            );
-        }
+    const uint32 ocean_color = RGB(28, 135, 180);
+    for (int x = 0; x < width; x++) {
+        int surface = OCEAN_SURFACE_Y + ocean_wave(x);
+        if (surface < height) rect(start_x + x, start_y + surface, 1, height - surface, ocean_color);
     }
     
-    const uint32 highlight =
-        RGB(90, 190, 225);
-
-    for (int x = 0; x < width; x++)
-    {
-        int surface =
-            OCEAN_SURFACE_Y + ocean_wave(x);
+    const uint32 highlight = RGB(90, 190, 225);
+    for (int x = 0; x < width; x++) {
+        int surface = OCEAN_SURFACE_Y + ocean_wave(x);
 
         int end = surface + 5;
 
-        if (end >= height)
-            end = height - 1;
+        if (end >= height) end = height - 1;
 
-        if (surface + 1 < height)
-        {
-            rect(
-                start_x + x,
-                start_y + surface + 1,
-                1,
-                end - surface,
-                highlight
-            );
+        if (surface + 1 < height) {
+            rect(start_x + x, start_y + surface + 1, 1, end - surface, highlight);
         }
     }
 
     const uint32 foam_color = RGB(225, 250, 255);
+    for (int x = 0; x < width; x++) {
+        int surface = OCEAN_SURFACE_Y + ocean_wave(x);
 
-    for (int x = 0; x < width; x++)
-    {
-        int surface =
-            OCEAN_SURFACE_Y + ocean_wave(x);
-
-        if (surface >= 0 && surface < height)
-            pixel(start_x + x, start_y + surface, foam_color);
-
-        if (surface + 1 < height)
-            pixel(start_x + x, start_y + surface + 1, foam_color);
+        if (surface >= 0 && surface < height) pixel(start_x + x, start_y + surface, foam_color);
+        if (surface + 1 < height) pixel(start_x + x, start_y + surface + 1, foam_color);
     }
 }
 
-static void gawrculator_render(Window* win) {
+static void render_goomba(Window* win) {
     Process* p = get_process(win->pid);
     if (!p) return;
     GawrculatorData* data = (GawrculatorData*)p->data;
@@ -496,13 +450,10 @@ static void gawrculator_render(Window* win) {
                 int tile_col = tx / tile;
                 int idx;
                 int cell = (tile_row * 7 + tile_col * 3);
-                if (cell % 25 == 0 && cell != 0) {
-                    idx = 0;
-                } else if (cell % 9 == 0) {
-                    idx = 1;
-                } else if ((tile_row + tile_col) % 2 == 0) {
-                    idx = 2;
-                } else idx = 3;
+                if (cell % 25 == 0 && cell != 0) idx = 0;
+                else if (cell % 9 == 0) idx = 1;
+                else if ((tile_row + tile_col) % 2 == 0) idx = 2;
+                else idx = 3;
 
                 rect(content_x + tx, content_y + ty, tw, th, mosaic_pal[idx]);
             }
@@ -569,7 +520,7 @@ static void gawrculator_render(Window* win) {
                 seed ^= seed << 5;
 
                 float spawn_x = 10.0f + (float)(seed & 0x7) * 1.0f;
-                float spawn_y =  4.0f + (float)((seed >> 4) & 0x1F) * 1.05f;
+                float spawn_y = 4.0f + (float)((seed >> 4) & 0x1F) * 1.05f;
 
                 // +-80deg>rad
                 int angle_idx = (int)((seed >> 10) & 0x1F);
@@ -578,8 +529,8 @@ static void gawrculator_render(Window* win) {
                 float speed = 0.88f + (float)speed_idx * 0.18f;
 
                 data->particles[i].active = TRUE;
-                data->particles[i].x  = spawn_x;
-                data->particles[i].y  = spawn_y;
+                data->particles[i].x = spawn_x;
+                data->particles[i].y = spawn_y;
                 data->particles[i].vx = speed * cosf(angle);
                 data->particles[i].vy = speed * sinf(angle);
                 data->particles[i].color = particle_colors[i % num_colors];
@@ -641,7 +592,7 @@ static void cleanup(Window* win) {
     }
 }
 
-void launch_gawrculator() {
+void launch_Gawrculator() {
     Process* p = create_process("gawrculator");
     if (!p) return;
 
@@ -658,7 +609,7 @@ void launch_gawrculator() {
     Window* win = window(p->pid, "Gawrculator", -1, -1, win_w, win_h);
     if (!win) return;
 
-    win->content_renderer = gawrculator_render;
+    win->content_renderer = render_goomba;
     win->on_mouse_down = pref_m_down;
     win->on_mouse_up = m_up;
     win->on_mouse_move = m_move;

@@ -11,6 +11,7 @@
 #include "bmp.h"
 #include "kheap.h"
 #include "texture_cache.h"
+#include "utils.h"
 #include "ac97.h"
 
 #define COLOR_PRIMARY RGB(32, 18, 42)
@@ -29,6 +30,7 @@
 #define ENEMY_PROJ_COLOR_SECONDARY RGB(40, 20, 60)
 #define ENEMY_PROJ_COLOR_ACCENT RGB(120, 80, 160)
 
+#define CAM_H 0.55f
 #define MAX_ENEMIES 24
 #define MAX_PROJECTILES 48
 #define THISTHATUNLOCK 16
@@ -38,6 +40,7 @@ extern uint32 timer_ticks;
 
 typedef enum {
     TEX_TYPE_BMP,
+    TEX_TYPE_PNG,
     TEX_TYPE_PROCEDURAL
 } DoomTextureType;
 
@@ -61,50 +64,71 @@ typedef struct {
 typedef struct {
     const char* identifier;
     DoomTextureType type;
-    union {
-        struct {} bmp;
-        struct {
-            const uint8 (*pattern)[PROC_TEX_WIDTH];
-            uint8 transparent_idx;
-        } procedural;
-    } data;
+    const uint8 (*pattern)[PROC_TEX_WIDTH];
 } DoomTextureDef;
 
 static const DoomTextureDef DOOM_TEXTURES_DEFS[] = {
-    { .identifier = "/SYSTEM/doom_splash.bmp", .type = TEX_TYPE_BMP },
-    { .identifier = "wall", .type = TEX_TYPE_PROCEDURAL, .data.procedural = { .pattern = PROC_TEX_WALL_PATTERN, .transparent_idx = 0 } },
-    { .identifier = "window", .type = TEX_TYPE_PROCEDURAL, .data.procedural = { .pattern = PROC_TEX_WINDOW_PATTERN, .transparent_idx = 0 } },
-    { .identifier = "table", .type = TEX_TYPE_PROCEDURAL, .data.procedural = { .pattern = PROC_TEX_TABLE_PATTERN, .transparent_idx = 0 } },
-    { .identifier = "enemy", .type = TEX_TYPE_PROCEDURAL, .data.procedural = { .pattern = PROC_TEX_NOVELITE, .transparent_idx = 0 } },
-    { .identifier = "inkblot", .type = TEX_TYPE_PROCEDURAL, .data.procedural = { .pattern = PROC_TEX_NOVELITE_INKBLOT, .transparent_idx = 0 } },
-    { .identifier = "player_bullet",.type = TEX_TYPE_PROCEDURAL, .data.procedural = { .pattern = PROC_TEX_PLAYER_BULLET,.transparent_idx = 0 } }
+    { "/SYSTEM/doom_splash.bmp", TEX_TYPE_BMP, NULL },
+    { "/SYSTEM/doom/hand1.png", TEX_TYPE_PNG, NULL },
+    { "/SYSTEM/doom/hand2.png", TEX_TYPE_PNG, NULL },
+    { "wall", TEX_TYPE_PROCEDURAL, PROC_TEX_WALL_PATTERN },
+    { "window", TEX_TYPE_PROCEDURAL, PROC_TEX_WINDOW_PATTERN },
+    { "table", TEX_TYPE_PROCEDURAL, PROC_TEX_TABLE_PATTERN },
+    { "enemy", TEX_TYPE_PROCEDURAL, PROC_TEX_NOVELITE },
+    { "inkblot", TEX_TYPE_PROCEDURAL, PROC_TEX_NOVELITE_INKBLOT },
+    { "player_bullet", TEX_TYPE_PROCEDURAL, PROC_TEX_PLAYER_BULLET }
 };
 
-#define NUM_DOOM_TEXTURES (sizeof(DOOM_TEXTURES_DEFS) / sizeof(DoomTextureDef))
+#define COUNT(a) (sizeof(a) / sizeof(*(a)))
+#define NUM_DOOM_TEXTURES COUNT(DOOM_TEXTURES_DEFS)
 
-void draw_splash_screen(int cx, int cy, int cw, int ch, Bitmap* splash_texture);
+#define CR(c) (((c) >> 16) & 0xFF)
+#define CG(c) (((c) >> 8) & 0xFF)
+#define CB(c) ((c) & 0xFF)
+    
+static void doomsplash(int cx, int cy, int cw, int ch, Bitmap* splash_texture);
 
 typedef enum {
     TEX_SPLASH = 0,
-    TEX_WALL = 1,
-    TEX_WINDOW = 2,
-    TEX_TABLE = 3,
-    TEX_ENEMY = 4,
-    TEX_ENEMY_PROJECTILE = 5,
-    TEX_PLAYER_PROJECTILE = 6,
+    TEX_HAND_IDLE = 1,
+    TEX_HAND_SHOOT = 2,
+    TEX_WALL = 3,
+    TEX_WINDOW = 4,
+    TEX_TABLE = 5,
+    TEX_ENEMY = 6,
+    TEX_ENEMY_PROJECTILE = 7,
+    TEX_PLAYER_PROJECTILE = 8,
 } DoomTextureID;
 
 typedef struct {
-    const char* speaker_name;
-    const char* icon_path;
+    const char* name;
     const char* text;
-} DialogEntry;
+} Dialog;
+
+typedef struct {
+    const char* name;
+    const char* icon_path;
+} Sprite;
+
+static const Sprite SPRITES[] = {
+    { "RAORA",  "SYSTEM/rao-ic.bmp" },
+    { "SHIORI", "SYSTEM/nov-ic.bmp" },
+};
+
+static const char* dialog_icon(const Dialog* d) {
+    for (size_t i = 0; i < COUNT(SPRITES); i++)
+        if (strcmp(d->name, SPRITES[i].name) == 0) return SPRITES[i].icon_path;
+    return NULL;
+}
 
 typedef struct {
     float player_x;
     float player_y;
     float player_a;
     int game_started;
+    int player_moving;
+    float hand_bob_phase;
+    float hand_shoot_timer;
     
     Enemy enemies[MAX_ENEMIES];
     Projectile projectiles[MAX_PROJECTILES];
@@ -130,10 +154,10 @@ typedef struct {
 
     int dialog_active;
     int current_dialog_idx;
-    Bitmap* current_dialog_icon;
+    Bitmap* dialog_speaker;
 
     int current_level;
-    const DialogEntry* current_dialog_ptr;
+    const Dialog* current_dialog_ptr;
     int current_dialog_count;
 
     int flash_active;
@@ -141,25 +165,37 @@ typedef struct {
     int flash_stage;
 } DoomGameState;
 
-static const DialogEntry PRE_GAME_DIALOGS[] = {
-    { "RAORA", "SYSTEM/rao-ic.bmp", "Stop right there, Archiver!" },
-    { "SHIORI", "SYSTEM/nov-ic.bmp", "Oh? You're approaching me?" },
-    { "RAORA", "SYSTEM/rao-ic.bmp", "I can't beat the pasta \nout of you without getting \ncloser." },
-    { "SHIORI", "SYSTEM/nov-ic.bmp", "Oh ho!" },
-    { "SHIORI", "SYSTEM/nov-ic.bmp", "Then come as close as \nyou'd like." }
+static const Dialog PRE_GAME_DIALOGS[] = {
+    { "RAORA", "Stop right there, Archiver!" },
+    { "SHIORI", "Oh? You're approaching me?" },
+    { "RAORA", "I can't beat the pasta \nout of you without getting \ncloser." },
+    { "SHIORI", "Oh ho!" },
+    { "SHIORI", "Then come as close as \nyou'd like." }
 };
 
-#define NUM_PRE_GAME_DIALOGS (sizeof(PRE_GAME_DIALOGS) / sizeof(DialogEntry))
-
-static const DialogEntry STAGE2_DIALOGS[] = {
-    { "SHIORI", "SYSTEM/nov-ic.bmp", "Impressive..." },
-    { "RAORA", "SYSTEM/rao-ic.bmp", "Don't put your monocled \ngoons..." },
-    { "RAORA", "SYSTEM/rao-ic.bmp", "Against my GOD EYES!" },
-    { "SHIORI", "SYSTEM/nov-ic.bmp", "Confident, are we?" },
-    { "SHIORI", "SYSTEM/nov-ic.bmp", "Ha! The others will be here \nsoon, anyway..." }
+static const Dialog STAGE2_DIALOGS[] = {
+    { "SHIORI", "Impressive..." },
+    { "RAORA", "Don't put your monocled \ngoons..." },
+    { "RAORA", "Against my GOD EYES!" },
+    { "SHIORI", "Confident, are we?" },
+    { "SHIORI", "Ha! The others will be here \nsoon, anyway..." }
 };
 
-#define NUM_STAGE2_DIALOGS (sizeof(STAGE2_DIALOGS) / sizeof(DialogEntry))
+static const Dialog ABSOLUTECINEMA[] = {
+    { "SHIORI", "I see you've defeated \nmy MONSTERS AND MEN..." },
+    { "RAORA", "(...say that again.)" },
+    { "SHIORI", "No matter! Oh, what's that \nnoise?" },
+    { "SHIORI", "Seems the rest of Advent \nhave arrived!" },
+    { "RAORA", "Then I'll beat you all!" },
+    { "RAORA", "and if you don't surrender \nto Justice..." },
+    { "RAORA", "I'll bring you ALL to your" } // [TITLE CARD lmao]
+};
+
+#define DECL_CONTENT_RECT(win) \
+    int cx = (win)->x + WIN_BORDER; \
+    int cy = (win)->y + TITLEBAR_H + WIN_BORDER; \
+    int cw = (win)->width - (2 * WIN_BORDER); \
+    int ch = (win)->height - TITLEBAR_H - (2 * WIN_BORDER)
 
 #define WIN_BORDER 2
 #define TITLEBAR_H 20
@@ -172,77 +208,102 @@ static const DialogEntry STAGE2_DIALOGS[] = {
 int stage1[MAP_WIDTH][MAP_HEIGHT] = {
     {2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2},
     {2,0,0,0,0,2,2,2,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,2},
-    {2,0,0,0,0,2,2,0,0,0,0,0,0,0,0,0,0,2,2,0,0,0,0,2},
-    {2,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,2,2,2,2,2,0,0,2,2,0,0,0,0,2,2,0,0,2,2,2,2,2,2},
-    {2,0,0,0,0,0,0,0,2,0,0,0,0,0,0,2,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,2,0,0,0,0,0,0,2,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,2,2,2,0,0,2,2,2,0,0,0,0,0,0,0,2},
+    {2,0,0,0,0,6,2,0,0,0,0,0,0,0,0,0,0,2,7,0,0,0,0,2},
     {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
     {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,2,2,2,2,2,0,0,2,2,2,0,0,2,2,2,0,0,2,2,2,2,2,2},
-    {2,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,2,0,0,0,0,2,0,0,0,0,2,0,0,0,0,2,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,0,2},
-    {2,2,2,2,0,0,2,2,2,2,2,0,0,2,2,2,2,2,0,0,2,2,2,2},
-    {2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2},
+    {2,2,2,4,2,2,0,0,9,2,0,0,0,0,2,8,0,0,2,2,4,2,2,2},
+    {2,7,0,0,0,0,0,0,2,5,0,0,0,0,5,2,0,0,0,0,0,0,6,2},
+    {2,0,0,0,0,0,0,0,2,5,0,0,0,0,5,2,0,0,0,0,0,0,0,2},
+    {2,0,0,0,0,0,0,0,6,2,2,0,0,2,2,7,0,0,0,0,0,0,0,2},
     {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,2,2,2,2,2,0,0,2,2,2,2,2,0,0,0,0,0,2},
-    {2,0,0,0,0,0,2,2,2,2,2,0,0,2,2,2,2,2,0,0,0,0,0,2},
+    {2,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,2},
+    {2,2,2,4,2,2,0,0,2,2,2,0,0,2,2,2,0,0,2,2,4,2,2,2},
+    {2,7,0,0,0,0,0,0,6,2,0,0,0,0,2,7,0,0,0,0,0,0,6,2},
+    {2,0,0,0,0,0,0,0,0,4,0,0,0,0,4,0,0,0,0,0,0,0,0,2},
+    {2,0,0,0,2,2,0,0,0,4,0,0,0,0,4,0,0,0,2,2,0,0,0,2},
+    {2,0,0,0,0,0,0,0,0,4,0,0,0,0,4,0,0,0,0,0,0,0,0,2},
+    {2,8,0,0,0,0,0,0,9,2,0,0,0,0,2,8,0,0,0,0,0,0,9,2},
+    {2,2,2,2,2,2,2,2,2,2,2,0,0,2,2,2,2,2,2,2,2,2,2,2},
+    {2,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,2},
+    {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
+    {2,0,0,0,0,0,0,0,9,2,8,0,0,9,2,8,0,0,0,0,0,0,0,2},
+    {2,8,0,0,0,0,0,0,2,2,2,0,0,2,2,2,0,0,0,0,0,0,9,2},
     {2,2,2,2,2,2,2,2,2,2,2,4,4,2,2,2,2,2,2,2,2,2,2,2},
 };
 
 int stage2[MAP_WIDTH][MAP_HEIGHT] = {
     {2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2},
-    {2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,2},
-    {2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,0,4,4,4,4,0,0,0,0,0,0,0,0,0,2},
+    {2,0,0,0,2,2,2,0,0,0,0,0,0,0,0,0,0,2,2,2,0,0,0,2},
+    {2,0,0,0,6,2,7,0,0,0,0,0,0,0,0,0,0,6,2,7,0,0,0,2},
+    {2,0,0,0,0,0,0,0,0,0,2,4,4,2,0,0,0,0,0,0,0,0,0,2},
     {2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,2,2,2},
-    {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,0,4,0,0,4,0,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,4,4,0,0,4,4,0,0,0,0,0,0,0,0,2},
-    {2,0,0,0,0,0,0,0,0,4,4,0,0,4,4,0,0,0,0,0,0,0,0,2},
-    {2,0,4,4,4,4,4,4,4,4,4,0,0,4,4,4,4,4,4,4,4,4,0,2},
-    {2,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,0,2},
-    {2,0,4,0,2,2,2,2,2,2,2,0,0,2,2,2,2,2,2,2,0,4,0,2},
+    {2,7,0,6,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,7,0,6,2},
+    {2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,2},
+    {2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,2},
+    {2,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,2},
+    {2,0,0,0,0,0,0,0,0,9,2,0,0,2,8,0,0,0,0,0,0,0,0,2},
+    {2,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,0,2},
+    {2,0,0,0,0,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,0,2},
+    {2,0,2,2,2,4,4,2,2,7,0,0,0,0,6,2,2,4,4,2,2,2,0,2},
+    {2,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,2},
+    {2,0,2,0,9,2,2,2,2,2,0,0,0,0,2,2,2,2,2,8,0,2,0,2},
     {2,0,4,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,4,0,2},
     {2,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,0,2},
     {2,0,4,0,0,0,0,0,0,0,2,0,0,2,0,0,0,0,0,0,0,4,0,2},
-    {2,0,4,0,2,0,0,0,2,2,2,0,0,2,2,2,0,0,0,2,0,4,0,2},
+    {2,0,4,0,0,0,0,0,2,2,7,0,0,6,2,2,0,0,0,0,0,4,0,2},
     {2,0,4,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,4,0,2},
-    {2,0,4,0,2,2,2,2,2,2,2,0,0,2,2,2,2,2,2,2,0,4,0,2},
-    {2,0,4,0,0,0,0,0,0,0,2,0,0,2,0,0,0,0,0,0,0,4,0,2},
-    {2,0,4,4,4,4,4,4,4,4,2,0,0,2,4,4,4,4,4,4,4,4,0,2},
-    {2,2,2,2,2,2,2,2,2,2,2,4,4,2,2,2,2,2,2,2,2,2,2,2},
+    {2,0,2,0,6,2,2,2,0,0,2,0,0,2,0,0,2,2,2,7,0,2,0,2},
+    {2,0,2,0,0,0,0,0,0,0,2,0,0,2,0,0,0,0,0,0,0,2,0,2},
+    {2,2,2,2,2,2,2,2,4,4,2,4,4,2,4,4,2,2,2,2,2,2,2,2},
 };
 
-static uint32 rng = 8180014555u;
-
-static float randf()
-{
-    rng ^= rng << 13;
-    rng ^= rng >> 17;
-    rng ^= rng << 5;
-
-    return (rng >> 8) * (1.0f / 16777216.0f);
+static void stop_music(DoomGameState* game) {
+    if (game->music_handle != -1) {
+        ac97_stop_voice(game->music_handle);
+        game->music_handle = -1;
+    }
 }
 
-static inline float clamp(float x, float a, float b) {
-    return (x < a) ? a : (x > b) ? b : x;
+static void reset_to_title(DoomGameState* game) {
+    game->game_started = 0;
+    game->player_x = START_X;
+    game->player_y = START_Y;
+    game->player_a = 0.0f;
+    stop_music(game);
+    for (int i = 0; i < MAX_PROJECTILES; i++) game->projectiles[i].active = 0;
+    for (int i = 0; i < MAX_ENEMIES; i++) game->enemies[i].active = 0;
+}
+
+static int spawn_proj(DoomGameState* game, float x, float y, float vx, float vy, float lifetime, int is_player) {
+    for (int i = 0; i < MAX_PROJECTILES; i++) {
+        Projectile* p = &game->projectiles[i];
+        if (p->active) continue;
+        p->x = x;
+        p->y = y;
+        p->vx = vx;
+        p->vy = vy;
+        p->active = 1;
+        p->lifetime = lifetime;
+        p->is_player_bullet = is_player;
+        return 1;
+    }
+    return 0;
+}
+
+static int project_to_view(float dx, float dy, float player_a, float* dist, float* angle_diff) {
+    *dist = sqrt(dx * dx + dy * dy);
+    if (*dist < 0.1f || *dist > 20.0f) return 0;
+
+    float a = atan2(dy, dx) * 180.0f / 3.14159f;
+    a -= player_a;
+    while (a > 180) a -= 360;
+    while (a < -180) a += 360;
+    *angle_diff = a;
+    return !(a < -36.0f || a > 36.0f);
 }
 
 // ts only exists because the actual bitmap texturing crashed the OS early-on and i cba to fix it
-Bitmap* draw_p_bmp(const uint8 pattern[PROC_TEX_HEIGHT][PROC_TEX_WIDTH], 
-                                 uint32 color1, 
-                                 uint32 color2, 
-                                 uint32 color3,
-                                 uint8 tp_idx) {
+Bitmap* draw_p_bmp(const uint8 pattern[PROC_TEX_HEIGHT][PROC_TEX_WIDTH], uint32 color1, uint32 color2, uint32 color3, uint8 tp_idx) {
     Bitmap* bmp = (Bitmap*)kmalloc(sizeof(Bitmap));
     if (!bmp) {
         kprint("PROC_TEX: Failed to allocate Bitmap struct\n");
@@ -258,25 +319,15 @@ Bitmap* draw_p_bmp(const uint8 pattern[PROC_TEX_HEIGHT][PROC_TEX_WIDTH],
         return NULL;
     }
 
+    const uint32 pal[4] = { RGB(0, 0, 0), color1, color2, color3 };
     for (int y = 0; y < PROC_TEX_HEIGHT; y++) {
         for (int x = 0; x < PROC_TEX_WIDTH; x++) {
-            uint32 color;
-            uint8 pattern_val = pattern[y][x];
-
-            if (pattern_val == tp_idx) {
-                color = RGB(255, 255, 255);
-            } else if (pattern_val == 1) {
-                color = color1;
-            } else if (pattern_val == 2) {
-                color = color2;
-            } else if (pattern_val == 3) {
-                color = color3;
-            } else {
-                color = RGB(0, 0, 0);
-            }
-            bmp->data[y * bmp->width + x] = color;
+            uint8 v = pattern[y][x];
+            bmp->data[y * bmp->width + x] =
+                (v == tp_idx) ? RGB(255, 255, 255) : (v < 4) ? pal[v] : RGB(0, 0, 0);
         }
     }
+
     kprint("PROC_TEX: procBMP done\n");
     return bmp;
 }
@@ -285,9 +336,14 @@ static inline int (*get_map(DoomGameState* game))[MAP_HEIGHT] {
     return (game->current_level == 1) ? stage2 : stage1;
 }
 
+static int map_position_is_open(int (*map)[MAP_HEIGHT], float x, float y) {
+    if (x < 0.0f || y < 0.0f || x >= MAP_WIDTH || y >= MAP_HEIGHT) return 0;
+    return map[(int)x][(int)y] == 0;
+}
+
 void init_enemies(DoomGameState* game) {
     int (*map)[MAP_HEIGHT] = get_map(game);
-    int spawn_cells[MAP_WIDTH * MAP_HEIGHT][2];
+    int spawn_cells[MAP_WIDTH * MAP_HEIGHT];
     int spawn_count = 0;
     const float min_distance_sq = 6.0f * 6.0f;
 
@@ -295,112 +351,180 @@ void init_enemies(DoomGameState* game) {
         for (int y = 0; y < MAP_HEIGHT; y++) {
             if (map[x][y] != 0) continue;
 
-            float spawn_x = (float)x + 0.5f;
-            float spawn_y = (float)y + 0.5f;
-            float dx = spawn_x - START_X;
-            float dy = spawn_y - START_Y;
-
+            float dx = ((float)x + 0.5f) - START_X;
+            float dy = ((float)y + 0.5f) - START_Y;
             if (dx * dx + dy * dy < min_distance_sq) continue;
 
-            spawn_cells[spawn_count][0] = x;
-            spawn_cells[spawn_count][1] = y;
-            spawn_count++;
+            spawn_cells[spawn_count++] = x * MAP_HEIGHT + y;
         }
     }
 
     for (int i = 0; i < MAX_ENEMIES; i++) {
+        Enemy* e = &game->enemies[i];
         if (spawn_count == 0) {
-            game->enemies[i].active = 0;
+            e->active = 0;
             continue;
         }
 
         int index = (int)(randf() * spawn_count);
         if (index >= spawn_count) index = spawn_count - 1;
 
-        int cell_x = spawn_cells[index][0];
-        int cell_y = spawn_cells[index][1];
-        spawn_cells[index][0] = spawn_cells[spawn_count - 1][0];
-        spawn_cells[index][1] = spawn_cells[spawn_count - 1][1];
-        spawn_count--;
+        int cell = spawn_cells[index];
+        spawn_cells[index] = spawn_cells[--spawn_count];
 
-        game->enemies[i].x = (float)cell_x + 0.5f;
-        game->enemies[i].y = (float)cell_y + 0.5f;
-        game->enemies[i].active = 1;
-        game->enemies[i].is_dying = 0;
-        game->enemies[i].die_timer = 0;
-        game->enemies[i].shoot_timer = randf() * 3.0f;
-        game->enemies[i].move_timer = randf() * 0.5f;
+        e->x = (float)(cell / MAP_HEIGHT) + 0.5f;
+        e->y = (float)(cell % MAP_HEIGHT) + 0.5f;
+        e->active = 1;
+        e->is_dying = 0;
+        e->die_timer = 0;
+        e->shoot_timer = randf() * 3.0f;
+        e->move_timer = randf() * 0.5f;
     }
 }
 
 void update_enemies(DoomGameState* game, float dt) {
     int (*map)[MAP_HEIGHT] = get_map(game);
     for (int i = 0; i < MAX_ENEMIES; i++) {
-        if (!game->enemies[i].active) continue;
-        
         Enemy* e = &game->enemies[i];
+        if (!e->active) continue;
+
         if (e->is_dying) {
             e->die_timer -= dt;
-            if (e->die_timer <= 0) {
-                e->active = 0;
-            }
+            if (e->die_timer <= 0) e->active = 0;
             continue;
         }
-        
+
         e->shoot_timer -= dt;
         e->move_timer -= dt;
-        
+
         if (e->shoot_timer <= 0) {
             float dx = game->player_x - e->x;
             float dy = game->player_y - e->y;
             float dist = sqrt(dx * dx + dy * dy);
-            
-            if (dist > 0.1f && dist < 15.0f) {
-                for (int j = 0; j < MAX_PROJECTILES; j++) {
-                    if (!game->projectiles[j].active) {
-                        game->projectiles[j].x = e->x;
-                        game->projectiles[j].y = e->y;
-                        game->projectiles[j].vx = (dx / dist) * 0.05f;
-                        game->projectiles[j].vy = (dy / dist) * 0.05f;
-                        game->projectiles[j].active = 1;
-                        game->projectiles[j].lifetime = 7.5f;
-                        game->projectiles[j].is_player_bullet = 0;
-                        break;
-                    }
-                }
-            }
-            
+
+            if (dist > 0.1f && dist < 15.0f)
+                spawn_proj(game, e->x, e->y, (dx / dist) * 0.05f, (dy / dist) * 0.05f, 7.5f, 0);
+
             e->shoot_timer = 3.0f + randf() * 5.0f;
         }
-        
+
         if (e->move_timer <= 0) {
             float dx = game->player_x - e->x;
             float dy = game->player_y - e->y;
             float dist = sqrt(dx * dx + dy * dy);
-            
-            float move_x = 0, move_y = 0;
+
+            float move_x = 0, move_y = 0, jitter = 0.2f;
             if (dist > 2.0f && dist < 32.0f) { //chasing
                 move_x = (dx / dist) * 0.42f;
                 move_y = (dy / dist) * 0.42f;
-                
-                float angle = randf() * 360.0f;
-                move_x += cos_deg(angle) * 0.12f;
-                move_y += sin_deg(angle) * 0.12f;
-            } else {
-                float angle = randf() * 360.0f;
-                move_x = cos_deg(angle) * 0.2f;
-                move_y = sin_deg(angle) * 0.2f;
+                jitter = 0.12f;
             }
-            
-            int next_x = map[(int)(e->x + move_x)][(int)e->y];
-            int next_y = map[(int)e->x][(int)(e->y + move_y)];
-            
-            if (next_x == 0) e->x += move_x;
-            if (next_y == 0) e->y += move_y;
-            
+            float angle = randf() * 360.0f;
+            move_x += cos_deg(angle) * jitter;
+            move_y += sin_deg(angle) * jitter;
+
+            if (map_position_is_open(map, e->x + move_x, e->y)) e->x += move_x;
+            if (map_position_is_open(map, e->x, e->y + move_y)) e->y += move_y;
+
             e->move_timer = 2.0f + randf() * 1.0f;
         }
     }
+}
+
+static int hit_diag(int (*map)[MAP_HEIGHT], float start_x, float start_y, float end_x, float end_y) {
+    int min_x = (int)floor((start_x < end_x) ? start_x : end_x);
+    int max_x = (int)floor((start_x > end_x) ? start_x : end_x);
+    int min_y = (int)floor((start_y < end_y) ? start_y : end_y);
+    int max_y = (int)floor((start_y > end_y) ? start_y : end_y);
+
+    if (min_x < 0) min_x = 0;
+    if (min_y < 0) min_y = 0;
+    if (max_x >= MAP_WIDTH) max_x = MAP_WIDTH - 1;
+    if (max_y >= MAP_HEIGHT) max_y = MAP_HEIGHT - 1;
+
+    float move_dx = end_x - start_x;
+    float move_dy = end_y - start_y;
+
+    for (int x = min_x; x <= max_x; x++) {
+        for (int y = min_y; y <= max_y; y++) {
+            int tile = map[x][y];
+            if (tile < 6 || tile > 9) continue;
+
+            int flip = (tile == 7 || tile == 9);
+            float wall_start_x = (float)(x + flip);
+            float wall_start_y = (float)y;
+            float wall_dx = flip ? -1.0f : 1.0f;
+            float wall_dy = 1.0f;
+            float offset_x = wall_start_x - start_x;
+            float offset_y = wall_start_y - start_y;
+            float denom = move_dx * wall_dy - move_dy * wall_dx;
+
+            if (fabs(denom) > 0.00001f) {
+                float move_t = (offset_x * wall_dy - offset_y * wall_dx) / denom;
+                float wall_t = (offset_x * move_dy - offset_y * move_dx) / denom;
+                if (move_t >= 0.0f && move_t <= 1.0f &&
+                    wall_t >= 0.0f && wall_t <= 1.0f) {
+                    return 1;
+                }
+            } else if (fabs(offset_x * move_dy - offset_y * move_dx) <= 0.00001f) {
+                float move_length_sq = move_dx * move_dx + move_dy * move_dy;
+                if (move_length_sq > 0.0f) {
+                    float wall_t0 = (offset_x * move_dx + offset_y * move_dy) / move_length_sq;
+                    float wall_t1 = wall_t0 +
+                        (wall_dx * move_dx + wall_dy * move_dy) / move_length_sq;
+                    if ((wall_t0 >= 0.0f && wall_t0 <= 1.0f) ||
+                        (wall_t1 >= 0.0f && wall_t1 <= 1.0f) ||
+                        (wall_t0 < 0.0f && wall_t1 > 1.0f) ||
+                        (wall_t1 < 0.0f && wall_t0 > 1.0f)) {
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+
+    return 0;
+}
+
+static int movement_blocked_by_map(int (*map)[MAP_HEIGHT],
+                                   float start_x, float start_y,
+                                   float end_x, float end_y) {
+    int map_x = (int)end_x;
+    int map_y = (int)end_y;
+    if (map_x < 0 || map_x >= MAP_WIDTH || map_y < 0 || map_y >= MAP_HEIGHT) {
+        return 1;
+    }
+
+    int tile = map[map_x][map_y];
+    if (tile != 0 && tile != 5 && (tile < 6 || tile > 9)) return 1;
+
+    return hit_diag(map, start_x, start_y, end_x, end_y);
+}
+
+static int ray_hit_diag(int tile, int map_x, int map_y,
+                                  float origin_x, float origin_y,
+                                  float ray_dx, float ray_dy,
+                                  float* hit_dist, float* hit_coord) {
+    if (tile < 6 || tile > 9) return 0;
+
+    int flip = (tile == 7 || tile == 9);
+    int mirrored = (tile == 8 || tile == 9);
+    float p1x = (float)(map_x + flip);
+    float p1y = (float)map_y;
+    float seg_dx = flip ? -1.0f : 1.0f;
+    float seg_dy = 1.0f;
+    float denom = ray_dx * seg_dy - ray_dy * seg_dx;
+    if (fabs(denom) <= 0.00001f) return 0;
+
+    float ox = p1x - origin_x;
+    float oy = p1y - origin_y;
+    float t = (ox * seg_dy - oy * seg_dx) / denom;
+    float s = (ox * ray_dy - oy * ray_dx) / denom;
+    if (t <= 0.0f || s < 0.0f || s > 1.0f) return 0;
+
+    *hit_dist = t;
+    *hit_coord = mirrored ? (1.0f - s) : s;
+    return 1;
 }
 
 void update_projectiles(DoomGameState* game, float dt) {
@@ -416,15 +540,16 @@ void update_projectiles(DoomGameState* game, float dt) {
             continue;
         }
         
+        float previous_x = p->x;
+        float previous_y = p->y;
         p->x += p->vx;
         p->y += p->vy;
-        
-        int tile = map[(int)p->x][(int)p->y];
-        if (tile != 0 && tile != 5) {
+
+        if (movement_blocked_by_map(map, previous_x, previous_y, p->x, p->y)) {
             p->active = 0;
             continue;
         }
-        
+
         if (p->is_player_bullet) {
             for (int j = 0; j < MAX_ENEMIES; j++) {
                 if (!game->enemies[j].active || game->enemies[j].is_dying) continue;
@@ -473,13 +598,13 @@ void setup_stage(DoomGameState* game, int level) {
     game->current_dialog_idx = 0;
     if (level == 0) {
         game->current_dialog_ptr = PRE_GAME_DIALOGS;
-        game->current_dialog_count = NUM_PRE_GAME_DIALOGS;
+        game->current_dialog_count = COUNT(PRE_GAME_DIALOGS);
     } else {
         game->current_dialog_ptr = STAGE2_DIALOGS;
-        game->current_dialog_count = NUM_STAGE2_DIALOGS;
+        game->current_dialog_count = COUNT(STAGE2_DIALOGS);
     }
     
-    game->current_dialog_icon = texcache_get(game->current_dialog_ptr[0].icon_path);
+    game->dialog_speaker = texcache_get(dialog_icon(&game->current_dialog_ptr[0]));
 }
 
 void start_flash(DoomGameState* game, int next_level) {
@@ -489,35 +614,39 @@ void start_flash(DoomGameState* game, int next_level) {
 }
 
 void start_melt(Window* win, DoomGameState* game) {
-    int cx = win->x + WIN_BORDER;
-    int cy = win->y + TITLEBAR_H;
-    int cw = win->width - (2 * WIN_BORDER);
-    int ch = win->height - TITLEBAR_H - WIN_BORDER;
+    DECL_CONTENT_RECT(win);
+
+    int num_slices = (cw + MELT_SLICE_WIDTH - 1) / MELT_SLICE_WIDTH;
+    if (game->melt_offsets) kfree(game->melt_offsets);
+    if (game->melt_buffer) kfree(game->melt_buffer);
+
+    game->melt_offsets = (int*)kmalloc(num_slices * sizeof(int));
+    game->melt_buffer = (uint32*)kmalloc(cw * ch * sizeof(uint32));
+
+    if (!game->melt_offsets || !game->melt_buffer) {
+        if (game->melt_offsets) kfree(game->melt_offsets);
+        if (game->melt_buffer) kfree(game->melt_buffer);
+        game->melt_offsets = NULL;
+        game->melt_buffer = NULL;
+        game->melt_active = 0;
+        return;
+    }
 
     game->melt_active = 1;
     game->melt_cw = cw;
     game->melt_ch = ch;
-    
-    int num_slices = (cw + MELT_SLICE_WIDTH - 1) / MELT_SLICE_WIDTH;
-    if (game->melt_offsets) kfree(game->melt_offsets);
-    if (game->melt_buffer) kfree(game->melt_buffer);
-    
-    game->melt_offsets = (int*)kmalloc(num_slices * sizeof(int));
-    game->melt_buffer = (uint32*)kmalloc(cw * ch * sizeof(uint32));
-    
-    if (game->melt_offsets && game->melt_buffer) {
-        for (int y = 0; y < ch; y++) {
-            for (int x = 0; x < cw; x++) {
-                game->melt_buffer[y * cw + x] = g_back_buffer[(cy + y) * g_width + (cx + x)];
-            }
+
+    for (int y = 0; y < ch; y++) {
+        for (int x = 0; x < cw; x++) {
+            game->melt_buffer[y * cw + x] = g_back_buffer[(cy + y) * g_width + (cx + x)];
         }
-        for (int i = 0; i < num_slices; i++) {
-            game->melt_offsets[i] = -(int)(randf() * 140);
-        }
+    }
+    for (int i = 0; i < num_slices; i++) {
+        game->melt_offsets[i] = -(int)(randf() * 140);
     }
 }
 
-void update_black_hole(Window* win, DoomGameState* game, float dt) {
+void update_black_hole(DoomGameState* game, float dt) {
     if (!game->black_hole_active) return;
     
     game->black_hole_timer -= dt;
@@ -525,10 +654,6 @@ void update_black_hole(Window* win, DoomGameState* game, float dt) {
     
     if (game->black_hole_timer <= 0) {
         game->black_hole_active = 0;
-        if (game->music_handle != -1) {
-            ac97_stop_voice(game->music_handle);
-            game->music_handle = -1;
-        }
         return;
     }
     
@@ -537,27 +662,11 @@ void update_black_hole(Window* win, DoomGameState* game, float dt) {
     float player_dist = sqrt(player_dx * player_dx + player_dy * player_dy);
     
     if (player_dist < game->black_hole_radius) {
-        game->game_started = 0;
-        game->player_x = START_X;
-        game->player_y = START_Y;
-        game->player_a = 0.0f;
         game->black_hole_active = 0;
-
-        if (game->music_handle != -1) {
-            ac97_stop_voice(game->music_handle);
-            game->music_handle = -1;
-        }
-
-        for (int i = 0; i < MAX_PROJECTILES; i++) {
-            game->projectiles[i].active = 0;
-        }
-        for (int i = 0; i < MAX_ENEMIES; i++) {
-            game->enemies[i].active = 0;
-        }
-        
+        reset_to_title(game);
         return;
-    } else if (player_dist < game->black_hole_radius + 16.0f) {
-        float pull_strength = 0.16f; 
+    } else if (player_dist < game->black_hole_radius + 18.0f) {
+        float pull_strength = 0.12f; 
         game->player_x += (player_dx / player_dist) * pull_strength;
         game->player_y += (player_dy / player_dist) * pull_strength;
     }
@@ -576,7 +685,7 @@ void update_black_hole(Window* win, DoomGameState* game, float dt) {
             game->enemies[i].die_timer = 0.2f;
             game->enemies_killed++;
             enemies_remaining--;
-        } else if (dist < game->black_hole_radius + 16.0f) {
+        } else if (dist < game->black_hole_radius + 18.0f) {
             float pull_strength = 0.67f;
             game->enemies[i].x += (dx / dist) * pull_strength;
             game->enemies[i].y += (dy / dist) * pull_strength;
@@ -587,12 +696,23 @@ void update_black_hole(Window* win, DoomGameState* game, float dt) {
         game->black_hole_active = 0;
         if (game->current_level == 0) {
             start_flash(game, 1);
+        } else {
+            game->dialog_active = 1;
+            game->current_dialog_idx = 0;
+            game->current_dialog_ptr = ABSOLUTECINEMA;
+            game->current_dialog_count = COUNT(ABSOLUTECINEMA);
+            
+            if (game->dialog_speaker) {
+                texcache_rel(dialog_icon(&game->current_dialog_ptr[0]));
+            }
+            game->dialog_speaker = texcache_get(dialog_icon(&game->current_dialog_ptr[0]));
         }
     }
 }
 
-void handle_input(Window* win, DoomGameState* game) {
+void input_handler(Window* win, DoomGameState* game) {
     if (!game || !win) return;
+    game->player_moving = 0;
     
     char scancode = kb_get_scancode_nb();
 
@@ -609,36 +729,35 @@ void handle_input(Window* win, DoomGameState* game) {
     }
     
     if (game->dialog_active) {
+        if (game->current_dialog_ptr == ABSOLUTECINEMA) stop_music(game);
         if (scancode == SCAN_CODE_KEY_Z) {
             game->current_dialog_idx++;
-            
-            if (game->current_dialog_icon) {
-                texcache_rel(game->current_dialog_ptr[game->current_dialog_idx - 1].icon_path);
-                game->current_dialog_icon = NULL;
+
+            if (game->dialog_speaker) {
+                texcache_rel(dialog_icon(&game->current_dialog_ptr[game->current_dialog_idx - 1]));
+                game->dialog_speaker = NULL;
             }
             
             if (game->current_dialog_idx >= game->current_dialog_count) {
                 game->dialog_active = 0;
-                if (game->music_handle == -1) {
+
+                if (game->current_dialog_ptr == ABSOLUTECINEMA) {
+                    game->game_started = 0;
+                } else if (game->music_handle == -1) {
                     game->music_handle = ac97_play("/SYSTEM/doom_r.mp3");
                 }
-            } else {
-                game->current_dialog_icon = texcache_get(game->current_dialog_ptr[game->current_dialog_idx].icon_path);
-            }
+            } else game->dialog_speaker = texcache_get(dialog_icon(&game->current_dialog_ptr[game->current_dialog_idx]));
         }
-        return;
     }
 
     if (!game->game_started && scancode == SCAN_CODE_KEY_E) {
-        int cx = win->x + WIN_BORDER;
-        int cy = win->y + TITLEBAR_H;
-        int cw = win->width - (2 * WIN_BORDER);
-        int ch = win->height - TITLEBAR_H - WIN_BORDER;
-        draw_splash_screen(cx, cy, cw, ch, game->textures[TEX_SPLASH]);
+        DECL_CONTENT_RECT(win);
+        doomsplash(cx, cy, cw, ch, game->textures[TEX_SPLASH]);
 
         start_melt(win, game);
         setup_stage(game, 0);
         game->game_started = 1;
+        game->hand_shoot_timer = 0.0f;
         return;
     }
     if (!game->game_started) return;
@@ -650,29 +769,37 @@ void handle_input(Window* win, DoomGameState* game) {
 
     float dx = 0.0f, dy = 0.0f;
     if (key_w) {
-        dx = cos_deg(game->player_a) * 0.08f;
-        dy = sin_deg(game->player_a) * 0.08f;
+        dx = cos_deg(game->player_a) * 0.06f;
+        dy = sin_deg(game->player_a) * 0.06f;
     }
     if (key_s) {
-        dx = -cos_deg(game->player_a) * 0.08f;
-        dy = -sin_deg(game->player_a) * 0.08f;
+        dx = -cos_deg(game->player_a) * 0.06f;
+        dy = -sin_deg(game->player_a) * 0.06f;
     }
 
     if (key_a) {
-        game->player_a -= 3.6f;
+        game->player_a -= 2.8f;
         if (game->player_a < 0) game->player_a += 360;
     }
     
     if (key_d) {
-        game->player_a += 3.6f;
+        game->player_a += 2.8f;
         if (game->player_a > 360) game->player_a -= 360;
     }
 
     int (*map)[MAP_HEIGHT] = get_map(game);
-    int next_x = map[(int)(game->player_x + dx)][(int)game->player_y];
-    int next_y = map[(int)game->player_x][(int)(game->player_y + dy)];
-    if (dx != 0 && (next_x == 0 || next_x == 5)) game->player_x += dx;
-    if (dy != 0 && (next_y == 0 || next_y == 5)) game->player_y += dy;
+    if (dx != 0 &&
+        !movement_blocked_by_map(map, game->player_x, game->player_y,
+                                game->player_x + dx, game->player_y)) {
+        game->player_x += dx;
+        game->player_moving = 1;
+    }
+    if (dy != 0 &&
+        !movement_blocked_by_map(map, game->player_x, game->player_y,
+                                game->player_x, game->player_y + dy)) {
+        game->player_y += dy;
+        game->player_moving = 1;
+    }
     
     if (scancode == SCAN_CODE_KEY_E) {
         if (game->black_hole_unlocked && !game->black_hole_active) {
@@ -683,18 +810,11 @@ void handle_input(Window* win, DoomGameState* game) {
             game->black_hole_radius = 0.5f;
             game->black_hole_unlocked = 0;
         } else {
-            for (int i = 0; i < MAX_PROJECTILES; i++) {
-                if (!game->projectiles[i].active) {
-                    game->projectiles[i].x = game->player_x;
-                    game->projectiles[i].y = game->player_y;
-                    game->projectiles[i].vx = cos_deg(game->player_a) * 0.12f;
-                    game->projectiles[i].vy = sin_deg(game->player_a) * 0.12f;
-                    game->projectiles[i].active = 1;
-                    game->projectiles[i].lifetime = 8.0f;
-                    game->projectiles[i].is_player_bullet = 1;
-                    break;
-                }
-            }
+            float forward_x = cos_deg(game->player_a);
+            float forward_y = sin_deg(game->player_a);
+            if (spawn_proj(game, game->player_x + forward_x * 0.88f, game->player_y + forward_y * 0.88f,
+                           forward_x * 0.2f, forward_y * 0.2f, 8.0f, 1))
+                game->hand_shoot_timer = 0.35f;
         }
     }
 }
@@ -709,28 +829,10 @@ void init_fog_table() {
         float dist = (float)i * 20.0f / FOG_TABLE_SIZE;
         const float fog_scale = (FOG_TABLE_SIZE - 1) / 20.0f;
         int idx = (int)(dist * fog_scale);
-        float f = clamp(1.0f / expf(dist * 0.18f), 0.0f, 1.0f);
+        float f = 1.0f / expf(dist * 0.18f);
         fog_table[idx] = (uint32)(f * 255.0f);
     }
     fog_table_initialized = 1;
-}
-
-static inline uint32 apply_fog(uint32 color, float dist) {
-    int idx = (int)((dist / 20.0f) * (FOG_TABLE_SIZE - 1));
-    if (idx >= FOG_TABLE_SIZE) idx = FOG_TABLE_SIZE - 1;
-    if (idx < 0) idx = 0;
-    
-    uint32 fog = fog_table[idx];
-    uint32 inv = 255 - fog;
-    
-    if (fog == 255) return color;
-    if (fog == 0) return RGB(24, 24, 24);
-    
-    uint32 r = (((color >> 16) & 0xFF) * fog + 40 * inv) >> 8;
-    uint32 g = (((color >> 8) & 0xFF) * fog + 40 * inv) >> 8;
-    uint32 b = ((color & 0xFF) * fog + 40 * inv) >> 8;
-    
-    return RGB(r, g, b);
 }
 
 typedef struct {
@@ -749,33 +851,24 @@ static inline void get_fog_info(float dist, FogInfo* out) {
 }
 
 static inline uint32 apply_fog_fast(uint32 color, const FogInfo* fi) {
-    uint32 r = (((color >> 16) & 0xFF) * fi->fog + fi->fog_base) >> 8;
-    uint32 g = (((color >> 8) & 0xFF) * fi->fog + fi->fog_base) >> 8;
-    uint32 b = ((color & 0xFF) * fi->fog + fi->fog_base) >> 8;
+    uint32 r = (CR(color) * fi->fog + fi->fog_base) >> 8;
+    uint32 g = (CG(color) * fi->fog + fi->fog_base) >> 8;
+    uint32 b = (CB(color) * fi->fog + fi->fog_base) >> 8;
     return RGB(r, g, b);
 }
 
-static inline uint32 sample_texture(Bitmap* tex, float u, float v, float dist) {
-    if (!tex) return RGB(100, 150, 200);
-    
-    u = u - floor(u);
-    v = v - floor(v);
-    
-    int x = (int)(u * tex->width);
-    int y = (int)(v * tex->height);
-    
-    if (x >= tex->width) x = tex->width - 1;
-    if (y >= tex->height) y = tex->height - 1;
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    
-    return apply_fog(tex->data[y * tex->width + x], dist);
+static inline uint32 apply_fog(uint32 color, float dist) {
+    FogInfo fi;
+    get_fog_info(dist, &fi);
+    if (fi.fog == 255) return color;
+    if (fi.fog == 0) return RGB(24, 24, 24);
+    return apply_fog_fast(color, &fi);
 }
 
 void draw_dialog(int cx, int cy, int cw, int ch, DoomGameState* game) {
     if (!game->dialog_active) return;
     
-    const DialogEntry* d = &game->current_dialog_ptr[game->current_dialog_idx];
+    const Dialog* d = &game->current_dialog_ptr[game->current_dialog_idx];
     
     int db_h = 100;
     int db_y = cy + ch - db_h - 10;
@@ -792,12 +885,12 @@ void draw_dialog(int cx, int cy, int cw, int ch, DoomGameState* game) {
         line(db_x + db_w - 1 - i, db_y + i, db_x + db_w - 1 - i, db_y + db_h - 1 - i, RGB(150, 100, 255));
     }
     
-    if (game->current_dialog_icon) {
+    if (game->dialog_speaker) {
         int icon_size = 80;
         int ix = db_x + 10;
         int iy = db_y + (db_h - icon_size) / 2;
         
-        Bitmap* icon = game->current_dialog_icon;
+        Bitmap* icon = game->dialog_speaker;
         for (int y = 0; y < icon_size; y++) {
             for (int x = 0; x < icon_size; x++) {
                 int src_x = (x * icon->width) / icon_size;
@@ -811,7 +904,7 @@ void draw_dialog(int cx, int cy, int cw, int ch, DoomGameState* game) {
         }
     }
     
-    text(d->speaker_name, db_x + 100, db_y + 10, RGB(255, 200, 100), FONT_KALNIA, true);
+    text(d->name, db_x + 100, db_y + 10, RGB(255, 200, 100), FONT_KALNIA, true);
     
     int ty = db_y + 35;
     char line_buf[128];
@@ -837,7 +930,7 @@ void draw_dialog(int cx, int cy, int cw, int ch, DoomGameState* game) {
     text("[Z] NEXT", db_x + db_w - 96, db_y + db_h - 20, RGB(150, 150, 255), FONT_KALNIA, true);
 }
 
-void draw_splash_screen(int cx, int cy, int cw, int ch, Bitmap* splash_texture) {
+static void doomsplash(int cx, int cy, int cw, int ch, Bitmap* splash_texture) {
     rect(cx, cy, cw, ch, RGB(20, 20, 30));
     
     if (splash_texture) {
@@ -868,35 +961,44 @@ void draw_splash_screen(int cx, int cy, int cw, int ch, Bitmap* splash_texture) 
          RGB(200, 200, 255), FONT_KALNIA, true);
 }
 
-void draw_game_ui(int cx, int cy, DoomGameState* game) {
-    int bar_width = 200;
-    int bar_height = 20;
+static void crosshair(int cx, int cy, int cw, int ch) {
+    int center_x = cx + cw / 2;
+    int center_y = cy + ch / 2;
+    int r = 6, gap = 3, w = 5;
+    uint32 c = RGB(240, 120, 180);
+
+    circle(center_x, center_y, r, c);
+    line(center_x - r - gap - w, center_y, center_x - r - gap, center_y, c);
+    line(center_x + r + gap, center_y, center_x + r + gap + w, center_y, c);
+    line(center_x, center_y - r - gap - w, center_x, center_y - r - gap, c);
+    line(center_x, center_y + r + gap, center_x, center_y + r + gap + w, c);
+    pixel(center_x, center_y, c);
+}
+
+static void UI(int cx, int cy, DoomGameState* game) {
+    int bar_w = 200;
+    int bar_h = 20;
     int bar_x = cx + 10;
     int bar_y = cy + 10;
     
-    rect(bar_x, bar_y, bar_width, bar_height, RGB(60, 60, 60));
+    rect(bar_x, bar_y, bar_w, bar_h, RGB(60, 60, 60));
     
-    int health_width = (game->health * bar_width) / 100;
+    int health_width = (game->health * bar_w) / 100;
     if (health_width > 0) {
-        uint32 health_color;
-        if (game->health > 60) {
-            health_color = RGB(100, 220, 100);
-        } else if (game->health > 30) {
-            health_color = RGB(220, 220, 100);
-        } else {
-            health_color = RGB(220, 100, 100);
-        }
-        rect(bar_x, bar_y, health_width, bar_height, health_color);
+        uint32 health_color = game->health > 60 ? RGB(100, 220, 100)
+                            : game->health > 30 ? RGB(220, 220, 100)
+                            : RGB(220, 100, 100);
+        rect(bar_x, bar_y, health_width, bar_h, health_color);
     }
     
     for (int i = 0; i < 2; i++) {
-        for (int x = 0; x < bar_width; x++) {
+        for (int x = 0; x < bar_w; x++) {
             pixel(bar_x + x, bar_y + i, RGB(200, 200, 200));
-            pixel(bar_x + x, bar_y + bar_height - 1 - i, RGB(200, 200, 200));
+            pixel(bar_x + x, bar_y + bar_h - 1 - i, RGB(200, 200, 200));
         }
-        for (int y = 0; y < bar_height; y++) {
+        for (int y = 0; y < bar_h; y++) {
             pixel(bar_x + i, bar_y + y, RGB(200, 200, 200));
-            pixel(bar_x + bar_width - 1 - i, bar_y + y, RGB(200, 200, 200));
+            pixel(bar_x + bar_w - 1 - i, bar_y + y, RGB(200, 200, 200));
         }
     }
     
@@ -915,43 +1017,50 @@ void draw_game_ui(int cx, int cy, DoomGameState* game) {
 
 void render_sprite(int cx, int cy, int ch, int cw, float sprite_x, float sprite_y,
                    float player_x, float player_y, float player_a,
-                   Bitmap* sprite_tex, float sprite_scale, float* depth_buffer, float die_timer) {
-    float dx = sprite_x - player_x;
-    float dy = sprite_y - player_y;
-    float dist = sqrt(dx * dx + dy * dy);
-    
-    if (dist < 0.1f || dist > 20.0f) return;
-    
-    float sprite_angle = atan2(dy, dx) * 180.0f / 3.14159f;
-    float angle_diff = sprite_angle - player_a;
-    
-    while (angle_diff > 180) angle_diff -= 360;
-    while (angle_diff < -180) angle_diff += 360;
-    
+                   Bitmap* sprite_tex, float sprite_scale, float* zbuf,
+                   float* win_zbuf, float die_timer,
+                   float horizontal_offset, float v_ofs) {
+    float dist, angle_diff;
+    if (!project_to_view(sprite_x - player_x, sprite_y - player_y, player_a, &dist, &angle_diff)) return;
     float fov = 72.0f;
-    if (angle_diff < -fov / 2.0f || angle_diff > fov / 2.0f) return;
+
+    float camera_dist = dist * cos_deg((int)angle_diff);
+    if (camera_dist < 0.1f) return;
     
-    float screen_x = (angle_diff / fov + 0.5f) * cw;
+    float screen_x = (angle_diff / fov + 0.5f) * cw + horizontal_offset;
     
-    float sprite_height = (ch / dist) * sprite_scale;
-    int draw_start_y = ch / 2 - (int)(sprite_height / 2);
-    int draw_end_y = ch / 2 + (int)(sprite_height / 2);
+    float sprite_height = (ch / camera_dist) * sprite_scale;
+    int draw_start_y = ch / 2 - (int)(sprite_height / 2) + (int)v_ofs;
+    int draw_end_y = ch / 2 + (int)(sprite_height / 2) + (int)v_ofs;
     
     int sprite_width = (int)sprite_height;
+    if (sprite_width <= 0 || draw_end_y <= draw_start_y) return;
     int draw_start_x = (int)screen_x - sprite_width / 2;
     int draw_end_x = draw_start_x + sprite_width;
     
     if (!sprite_tex) return;
     
     FogInfo fi;
-    get_fog_info(dist, &fi);
+    get_fog_info(camera_dist, &fi);
     
     for (int x = draw_start_x; x < draw_end_x; x++) {
         if (x < 0 || x >= cw) continue;
-        
-        // check if behind wall
-        if (depth_buffer && depth_buffer[x] < dist) continue;
-        
+        if (zbuf && zbuf[x] < camera_dist) continue;
+
+        float window_dist = (win_zbuf && x < 1024)
+            ? win_zbuf[x] : 1000.0f;
+        int window_bottom_start = ch;
+        int window_bottom_end = ch;
+        if (window_dist < camera_dist) {
+            float window_unit_height = ch / window_dist;
+            int window_start = ch / 2 - (int)((2.5f - 0.55f) * window_unit_height);
+            int window_end = ch / 2 + (int)(0.55f * window_unit_height);
+            int window_band = (window_end - window_start) / 5;
+            if (window_band < 1) window_band = 1;
+            window_bottom_start = window_end - window_band;
+            window_bottom_end = window_end;
+        }
+
         int tex_x = ((x - draw_start_x) * sprite_tex->width) / sprite_width;
         if (tex_x >= sprite_tex->width) tex_x = sprite_tex->width - 1;
         
@@ -960,7 +1069,11 @@ void render_sprite(int cx, int cy, int ch, int cw, float sprite_x, float sprite_
         float v = (draw_start_y < 0 ? -draw_start_y : 0) * v_step;
 
         for (int y = (draw_start_y < 0 ? 0 : draw_start_y); y < (draw_end_y >= ch ? ch : draw_end_y); y++, v += v_step) {
+            if (y >= window_bottom_start && y < window_bottom_end) continue;
+
             int tex_y = (int)v;
+            if (tex_y < 0) tex_y = 0;
+            if (tex_y >= sprite_tex->height) tex_y = sprite_tex->height - 1;
             
             if (die_timer >= 0 && die_timer < 1.0f) {
                 float cutoff = (1.0f - die_timer) * sprite_tex->height;
@@ -969,9 +1082,9 @@ void render_sprite(int cx, int cy, int ch, int cw, float sprite_x, float sprite_
 
             uint32 c = sprite_tex->data[tex_y * sprite_tex->width + tex_x];
             
-            uint8 r = (c >> 16) & 0xFF;
-            uint8 g = (c >> 8) & 0xFF;
-            uint8 b = c & 0xFF;
+            uint8 r = CR(c);
+            uint8 g = CG(c);
+            uint8 b = CB(c);
             if ((r < 5 && g < 5 && b < 5) || (r > 250 && g > 250 && b > 250)) continue;
             
             if (die_timer >= 0 && die_timer < 1.0f) {
@@ -989,63 +1102,52 @@ void render_sprite(int cx, int cy, int ch, int cw, float sprite_x, float sprite_
 
 void render_black_hole(int cx, int cy, int ch, int cw, float hole_x, float hole_y,
                        float player_x, float player_y, float player_a,
-                       float radius, float* depth_buffer) {
-    float dx = hole_x - player_x;
-    float dy = hole_y - player_y;
-    float dist = sqrt(dx * dx + dy * dy);
-    
-    if (dist < 0.1f || dist > 20.0f) return;
-    
-    float hole_angle = atan2(dy, dx) * 180.0f / 3.14159f;
-    float angle_diff = hole_angle - player_a;
-    
-    while (angle_diff > 180) angle_diff -= 360;
-    while (angle_diff < -180) angle_diff += 360;
-    
+                       float radius, float* zbuf) {
+    float dist, angle_diff;
+    if (!project_to_view(hole_x - player_x, hole_y - player_y, player_a, &dist, &angle_diff)) return;
     float fov = 72.0f;
-    if (angle_diff < -fov / 2.0f || angle_diff > fov / 2.0f) return;
     
     float screen_x = (angle_diff / fov + 0.5f) * cw;
     
-    float hole_height = (ch / dist) * radius * 0.8f;
+    float hole_h = (ch / dist) * radius * 0.8f;
     
-    int vertical_offset = (int)(ch * 0.45f);
-    int draw_center_y = ch / 2 - vertical_offset;
-    int draw_center_x = (int)screen_x;
+    int v_ofs = (int)(ch * 0.45f);
+    int center_y = ch / 2 - v_ofs;
+    int center_x = (int)screen_x;
     
-    int hole_radius = (int)(hole_height / 2);
+    int hole_r = (int)(hole_h / 2);
     
     int num_rings = 4;
     for (int ring = 0; ring < num_rings; ring++) {
-        float ring_inner = hole_radius * (1.5f + ring * 0.4f);
-        float ring_outer = hole_radius * (1.7f + ring * 0.4f);
+        float ring_inner = hole_r * (1.5f + ring * 0.4f);
+        float ring_outer = hole_r * (1.7f + ring * 0.4f);
         float ring_inner_sq = ring_inner * ring_inner;
         float ring_outer_sq = ring_outer * ring_outer;
         float ring_height_ratio = 0.18f;
         
         for (int y = -(int)ring_outer; y <= (int)ring_outer; y++) {
-            int py = draw_center_y + (int)(y * ring_height_ratio);
+            int py = center_y + (int)(y * ring_height_ratio);
             if (py < 0 || py >= ch) continue;
             
             uint32* buffer_row = &g_back_buffer[(cy + py) * g_width + cx];
             int yy = y * y;
             
             for (int x = -(int)ring_outer; x <= (int)ring_outer; x++) {
-                int px = draw_center_x + x;
+                int px = center_x + x;
                 if (px < 0 || px >= cw) continue;
                 
                 int dist_sq = x * x + yy;
                 if (dist_sq < ring_inner_sq || dist_sq > ring_outer_sq) continue;
                 
-                if (depth_buffer && depth_buffer[px] < dist) continue;
+                if (zbuf && zbuf[px] < dist) continue;
                 
                 float d = sqrt((float)dist_sq);
-                float ring_intensity = 1.0f - ((d - ring_inner) / (ring_outer - ring_inner));
-                ring_intensity *= (1.0f - ring * 0.15f);
+                float ring_str = 1.0f - ((d - ring_inner) / (ring_outer - ring_inner));
+                ring_str *= (1.0f - ring * 0.15f);
                 
-                int r = (int)(160 * ring_intensity);
-                int g = (int)(40 * ring_intensity);
-                int b = (int)(60 * ring_intensity);
+                int r = (int)(160 * ring_str);
+                int g = (int)(40 * ring_str);
+                int b = (int)(60 * ring_str);
                 
                 if (((int)(x * 0.5f) + (int)(y * 0.5f) + ring) % 3 == 0) {
                     r += 20;
@@ -1060,24 +1162,24 @@ void render_black_hole(int cx, int cy, int ch, int cw, float hole_x, float hole_
         }
     }
     
-    float hole_radius_sq = (float)(hole_radius * hole_radius);
-    for (int y = -hole_radius; y <= hole_radius; y++) {
-        int py = draw_center_y + y;
+    float hole_radius_sq = (float)(hole_r * hole_r);
+    for (int y = -hole_r; y <= hole_r; y++) {
+        int py = center_y + y;
         if (py < 0 || py >= ch) continue;
         
         uint32* buffer_row = &g_back_buffer[(cy + py) * g_width + cx];
         int yy = y * y;
         
-        for (int x = -hole_radius; x <= hole_radius; x++) {
-            int px = draw_center_x + x;
+        for (int x = -hole_r; x <= hole_r; x++) {
+            int px = center_x + x;
             if (px < 0 || px >= cw) continue;
             
             int dist_sq = x * x + yy;
             if (dist_sq > hole_radius_sq) continue;
             
-            if (depth_buffer && depth_buffer[px] < dist) continue;
+            if (zbuf && zbuf[px] < dist) continue;
             
-            float intensity = 2.0f - (sqrt((float)dist_sq) / hole_radius);
+            float intensity = 2.0f - (sqrt((float)dist_sq) / hole_r);
             
             uint32 color;
             if (dist_sq < hole_radius_sq * 0.09f) {
@@ -1097,52 +1199,56 @@ void render_black_hole(int cx, int cy, int ch, int cw, float hole_x, float hole_
 }
 
 static float row_dist_table[1024];
+static uint32 floor_fog_color_a[1024];
+static uint32 floor_fog_color_b[1024];
+static float win_zbuf[1024];
 static int last_ch = -1;
 
 static inline void render_col(int ch, int cy,
-                              float ray_dx, float ray_dy, float dist, 
+                              float ray_dx, float ray_dy, float dist,
                               int tile, int side, float wall_height,
-                              int table_hit, float table_dist, float table_x, 
-                              float table_y, int table_side,
                               float player_x, float player_y,
-                              Bitmap* wall_texture, Bitmap* window_texture, Bitmap* table_texture,
-                              uint32* buffer_ptr, DoomGameState* game) {
-    float camera_height = 0.55f;
+                              Bitmap* wall_texture, Bitmap* window_texture,
+                              uint32* buffer_ptr, DoomGameState* game,
+                              int is_diag, float diag_coord,
+                              int window_hit, float window_dist, int window_side) {
+
+    float camera_height = CAM_H;
     float unit_height = ch / dist;
     int draw_start = ch / 2 - (int)((wall_height - camera_height) * unit_height);
     int draw_end = ch / 2 + (int)(camera_height * unit_height);
+    int wall_top = draw_start;
 
-    uint32 default_wall_color = RGB(40, 30, 20);
-    
-    uint32 skycol;
-    switch (game->current_level) {
-        case 0:
-            skycol = RGB(42, 24, 64);
-            break;
-        case 1:
-            skycol = RGB(72, 32, 100);
-            break;
-        default:
-            skycol = RGB(42, 24, 64);
-            break;
-    }
+    uint32 wall_col_d = RGB(40, 30, 20);
 
-    for (int py = 0; py < (draw_start < 0 ? 0 : draw_start); py++) {
+    uint32 sky_top = (game->current_level == 1) ? RGB(30, 12, 48) : RGB(20, 10, 36);
+    uint32 sky_horizon = (game->current_level == 1) ? RGB(120, 48, 140) : RGB(72, 40, 96);
+
+    int sky_end = (draw_start < 0) ? 0 : draw_start;
+    for (int py = 0; py < sky_end; py++) {
         if (cy + py >= 0 && cy + py < g_height) {
-            buffer_ptr[py * g_width] = skycol;
+            float t = (sky_end > 1) ? ((float)py / (float)(sky_end - 1)) : 1.0f;
+            uint32 tr = (uint8)(CR(sky_top) * (1.0f - t) + CR(sky_horizon) * t);
+            uint32 tg = (uint8)(CG(sky_top) * (1.0f - t) + CG(sky_horizon) * t);
+            uint32 tb = (uint8)(CB(sky_top) * (1.0f - t) + CB(sky_horizon) * t);
+            buffer_ptr[py * g_width] = RGB(tr, tg, tb);
         }
     }
 
     if (draw_start < 0) draw_start = 0;
     if (draw_end >= ch) draw_end = ch - 1;
 
-    float hit_x = player_x + ray_dx * dist;
-    float hit_y = player_y + ray_dy * dist;
-    float wall_coord = (side == 0) ? (hit_y - floor(hit_y)) : (hit_x - floor(hit_x));
-    
-    Bitmap* tex = (tile == 2) ? wall_texture :
-                  (tile == 4) ? window_texture : NULL;
-    
+    float wall_coord;
+    if (is_diag) {
+        wall_coord = diag_coord;
+    } else {
+        float hit_x = player_x + ray_dx * dist;
+        float hit_y = player_y + ray_dy * dist;
+        wall_coord = (side == 0) ? (hit_y - floor(hit_y)) : (hit_x - floor(hit_x));
+    }
+
+    Bitmap* tex = (tile == 2 || (tile >= 6 && tile <= 9)) ? wall_texture : NULL;
+
     FogInfo fi;
     get_fog_info(dist, &fi);
 
@@ -1155,8 +1261,8 @@ static inline void render_col(int ch, int cy,
         if (tex_x < 0) tex_x = 0;
 
         float v_step = wall_height / (unit_height * wall_height);
-        float v = (draw_start - (ch / 2 - (int)((wall_height - camera_height) * unit_height))) * (wall_height / (unit_height * wall_height));
-        
+        float v = (draw_start - wall_top) * v_step;
+
         uint32* tex_data = tex->data;
         int tex_width = tex->width;
         int tex_height = tex->height;
@@ -1167,18 +1273,13 @@ static inline void render_col(int ch, int cy,
             if (tex_y < 0) tex_y += tex_height;
 
             uint32 c = tex_data[tex_y * tex_width + tex_x];
-            
-            if (tile == 4 && wall_height >= 1.25f && (int)v == 0) {
-                float grad = 1.0f - (v - floor(v));
-                c = RGB(25 + (int)(grad * 80), 20 + (int)(grad * 60), 40 + (int)(grad * 80));
-            }
-            
+
             if (cy + py >= 0 && cy + py < g_height) {
                 buffer_ptr[py * g_width] = apply_fog_fast(c, &fi);
             }
         }
     } else {
-        uint32 fogged_wall = apply_fog_fast(default_wall_color, &fi);
+        uint32 fogged_wall = apply_fog_fast(wall_col_d, &fi);
         for (int py = draw_start; py < draw_end; py++) {
             if (cy + py >= 0 && cy + py < g_height) {
                 buffer_ptr[py * g_width] = fogged_wall;
@@ -1191,12 +1292,116 @@ static inline void render_col(int ch, int cy,
             float row_dist = row_dist_table[py];
             float fx = player_x + ray_dx * row_dist;
             float fy = player_y + ray_dy * row_dist;
-            
-            uint32 c = (((int)(fx * 4.0f) + (int)(fy * 4.0f)) & 1) ? 
-                       RGB(90, 60, 120) : RGB(230, 222, 240);
-            
+
+            uint32 c = (((int)(fx * 4.0f) + (int)(fy * 4.0f)) & 1)
+                ? floor_fog_color_a[py] : floor_fog_color_b[py];
+
             if (cy + py >= 0 && cy + py < g_height) {
-                buffer_ptr[py * g_width] = apply_fog(c, row_dist);
+                buffer_ptr[py * g_width] = c;
+            }
+        }
+    }
+
+    if (window_hit && window_texture) {
+        float win_wall_h = 2.5f;
+        float win_unit_h = ch / window_dist;
+
+        int start_raw = ch / 2 - (int)((win_wall_h - camera_height) * win_unit_h);
+        int end_raw   = ch / 2 + (int)(camera_height * win_unit_h);
+
+        int win_span_raw = end_raw - start_raw;
+        if (win_span_raw > 0) {
+            int band = win_span_raw / 5;
+            if (band < 1) band = 1;
+
+            int win_start = (start_raw < 0) ? 0 : start_raw;
+            int win_end = (end_raw >= ch) ? ch : end_raw;
+
+            if (win_end > win_start) {
+                FogInfo wfi;
+                get_fog_info(window_dist, &wfi);
+
+                float whit_x = player_x + ray_dx * window_dist;
+                float whit_y = player_y + ray_dy * window_dist;
+                float wcoord = (window_side == 0) ? (whit_y - floor(whit_y)) : (whit_x - floor(whit_x));
+                float wtiled = wcoord * 2.0f;
+                wtiled -= (int)wtiled;
+
+                int wtex_x = (int)(wtiled * window_texture->width);
+                if (wtex_x >= window_texture->width) wtex_x = window_texture->width - 1;
+                if (wtex_x < 0) wtex_x = 0;
+
+                int top_end = start_raw + band;
+                int bottom_start = end_raw - band;
+
+                for (int py = win_start; py < win_end; py++) {
+                    if (!(cy + py >= 0 && cy + py < g_height)) continue;
+
+                    if (py < top_end || py >= bottom_start) {
+                        int band_start = (py < top_end) ? start_raw : bottom_start;
+                        int tex_y = ((py - band_start) * window_texture->height) / band;
+                        if (tex_y >= window_texture->height) tex_y = window_texture->height - 1;
+                        if (tex_y < 0) tex_y = 0;
+                        uint32 c = window_texture->data[tex_y * window_texture->width + wtex_x];
+                        buffer_ptr[py * g_width] = apply_fog_fast(c, &wfi);
+                    } else {
+                        uint32 existing = buffer_ptr[py * g_width];
+                        uint8 r = CR(existing);
+                        uint8 g = CG(existing);
+                        uint8 b = CB(existing);
+
+                        r = (uint8)(r * 0.67f + 14);
+                        g = (uint8)(g * 0.42f + 4);
+                        b = (uint8)(b * 0.67f + 14);
+
+                        buffer_ptr[py * g_width] = RGB(r, g, b);
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void render_hand(DoomGameState* game, int cx, int cy, int cw, int ch) {
+    if (!game->game_started || game->health <= 0 || game->dialog_active) return;
+
+    Bitmap* hand = game->textures[game->hand_shoot_timer > 0.0f ? TEX_HAND_SHOOT : TEX_HAND_IDLE];
+    if (!hand || !hand->data || hand->width <= 0 || hand->height <= 0) return;
+
+    int hand_height = ch * 3 / 5;
+    if (hand_height <= 0) return;
+    int hand_width = hand->width * hand_height / hand->height;
+    if (hand_width <= 0) return;
+
+    int bob_offset = (int)(sin_deg(game->hand_bob_phase) * 12.0f);
+    int draw_x = cx + cw - hand_width + 24;
+    int draw_y = cy + ch - hand_height + bob_offset + 12;
+
+    for (int y = 0; y < hand_height; y++) {
+        int screen_y = draw_y + y;
+        if (screen_y < cy || screen_y >= cy + ch || screen_y < 0 || screen_y >= (int)g_height) continue;
+
+        int tex_y = y * hand->height / hand_height;
+        uint32* buffer_row = &g_back_buffer[screen_y * g_width];
+        for (int x = 0; x < hand_width; x++) {
+            int screen_x = draw_x + x;
+            if (screen_x < cx || screen_x >= cx + cw ||
+                screen_x < 0 || screen_x >= (int)g_width) continue;
+
+            int tex_x = x * hand->width / hand_width;
+            uint32 color = hand->data[tex_y * hand->width + tex_x];
+            uint32 alpha = color >> 24;
+            if (alpha == 0) continue;
+
+            uint32 background = buffer_row[screen_x];
+            if (alpha == 255) {
+                buffer_row[screen_x] = color & 0x00FFFFFF;
+            } else {
+                uint32 inverse_alpha = 255 - alpha;
+                uint32 red = (CR(color) * alpha + CR(background) * inverse_alpha) / 255;
+                uint32 green = (CG(color) * alpha + CG(background) * inverse_alpha) / 255;
+                uint32 blue = (CB(color) * alpha + CB(background) * inverse_alpha) / 255;
+                buffer_row[screen_x] = RGB(red, green, blue);
             }
         }
     }
@@ -1210,7 +1415,7 @@ void doom(Window* win) {
     
     DoomGameState* game = (DoomGameState*)p->data;
     
-    handle_input(win, game);
+    input_handler(win, game);
 
     static uint32 last_ticks = 0;
     uint32 current_ticks = timer_ticks;
@@ -1219,6 +1424,24 @@ void doom(Window* win) {
 
     float dt = (elapsed > 0) ? (float)elapsed / 67.0f : (1.0f / 67.0f);
     if (dt > 0.1f) dt = 0.1f;
+    if (game->game_started && !game->dialog_active) {
+        if (game->player_moving) {
+            game->hand_bob_phase += dt * 720.0f;
+            if (game->hand_bob_phase >= 360.0f) game->hand_bob_phase -= 360.0f;
+        } else if (game->hand_bob_phase > 0.0f) {
+            float phase_step = dt * 720.0f;
+            float phase_remaining = 360.0f - game->hand_bob_phase;
+            if (phase_step >= phase_remaining) {
+                game->hand_bob_phase = 0.0f;
+            } else {
+                game->hand_bob_phase += phase_step;
+            }
+        }
+        if (game->hand_shoot_timer > 0.0f) {
+            game->hand_shoot_timer -= dt;
+            if (game->hand_shoot_timer < 0.0f) game->hand_shoot_timer = 0.0f;
+        }
+    }
     int trigger_transition = 0;
     if (game->flash_active) {
         game->flash_timer -= dt;
@@ -1228,44 +1451,31 @@ void doom(Window* win) {
         }
     }
 
-    int cx = win->x + WIN_BORDER;
-    int cy = win->y + TITLEBAR_H;
-    int cw = win->width - (2 * WIN_BORDER);
-    int ch = win->height - TITLEBAR_H - WIN_BORDER;
+    DECL_CONTENT_RECT(win);
+    if (cw > 1024) cw = 1024;
+    if (ch > 1024) ch = 1024;
 
     if (ch != last_ch) {
         for (int py = 0; py < ch; py++) {
             float dy = (float)py - (float)ch / 2.0f;
             row_dist_table[py] = (dy <= 0) ? 1000.0f : (float)ch / (2.0f * dy);
+            floor_fog_color_a[py] = apply_fog(RGB(90, 60, 120), row_dist_table[py]);
+            floor_fog_color_b[py] = apply_fog(RGB(230, 222, 240), row_dist_table[py]);
         }
         last_ch = ch;
     }
 
     if (!game->game_started) {
-        draw_splash_screen(cx, cy, cw, ch, game->textures[TEX_SPLASH]);
+        doomsplash(cx, cy, cw, ch, game->textures[TEX_SPLASH]);
     } else if (game->health <= 0) {
-        game->game_started = 0;
-        game->player_x = START_X;
-        game->player_y = START_Y;
-        game->player_a = 0.0f;
-        
-        if (game->music_handle != -1) {
-            ac97_stop_voice(game->music_handle);
-            game->music_handle = -1;
-        }
-        
-        for (int i = 0; i < MAX_PROJECTILES; i++) {
-            game->projectiles[i].active = 0;
-        }
-        for (int i = 0; i < MAX_ENEMIES; i++) {
-            game->enemies[i].active = 0;
-        }
+        reset_to_title(game);
     } else {
         float fov = 75.0f;
         
-        float depth_buffer[1024];
+        float zbuf[1024];
         for (int i = 0; i < cw && i < 1024; i++) {
-            depth_buffer[i] = 1000.0f;
+            zbuf[i] = 1000.0f;
+            win_zbuf[i] = 1000.0f;
         }
 
         uint32* screen_start = &g_back_buffer[cy * g_width + cx];
@@ -1289,14 +1499,24 @@ void doom(Window* win) {
             int stepX = (ray_dx < 0) ? -1 : 1;
             int stepY = (ray_dy < 0) ? -1 : 1;
             
-            float sideDistX = (ray_dx < 0) ? (game->player_x - mapX) * deltaDistX : 
-                                              (mapX + 1.0f - game->player_x) * deltaDistX;
-            float sideDistY = (ray_dy < 0) ? (game->player_y - mapY) * deltaDistY : 
-                                              (mapY + 1.0f - game->player_y) * deltaDistY;
+            float sideDistX = (ray_dx < 0) ? (game->player_x - mapX) * deltaDistX : (mapX + 1.0f - game->player_x) * deltaDistX;
+            float sideDistY = (ray_dy < 0) ? (game->player_y - mapY) * deltaDistY : (mapY + 1.0f - game->player_y) * deltaDistY;
             
             int hit = 0, side = 0, tile = 0;
-            int table_hit = 0, table_side = 0;
-            float table_dist = 0, table_x = 0, table_y = 0;
+
+            int is_diag = 0;
+            float diag_dist = 0, diag_coord = 0;
+            int window_hit = 0, window_side = 0;
+            float window_dist = 0;
+
+            tile = map[mapX][mapY];
+            if (ray_hit_diag(tile, mapX, mapY,
+                                       game->player_x, game->player_y,
+                                       ray_dx, ray_dy,
+                                       &diag_dist, &diag_coord)) {
+                hit = 1;
+                is_diag = 1;
+            }
             
             while (!hit && (mapX >= 0 && mapX < MAP_WIDTH && mapY >= 0 && mapY < MAP_HEIGHT)) {
                 if (sideDistX < sideDistY) {
@@ -1313,30 +1533,46 @@ void doom(Window* win) {
                 
                 tile = map[mapX][mapY];
                 
-                if (tile == 5 && !table_hit) {
-                    table_hit = 1;
-                    table_dist = (side == 0) ? (sideDistX - deltaDistX) : (sideDistY - deltaDistY);
-                    table_x = game->player_x + ray_dx * table_dist;
-                    table_y = game->player_y + ray_dy * table_dist;
-                    table_side = side;
-                } else if (tile > 0 && tile != 5) {
+                if (tile == 4 && !window_hit) {
+                    window_hit = 1;
+                    window_dist = (side == 0) ? (sideDistX - deltaDistX) : (sideDistY - deltaDistY);
+                    window_side = side;
+                } else if (tile == 6 || tile == 7 || tile == 8 || tile == 9) {
+                    if (ray_hit_diag(tile, mapX, mapY,
+                                               game->player_x, game->player_y,
+                                               ray_dx, ray_dy,
+                                               &diag_dist, &diag_coord)) {
+                        hit = 1;
+                        is_diag = 1;
+                    }
+                } else if (tile > 0 && tile != 5 && tile != 4) {
                     hit = 1;
                 }
             }
             
-            float dist = (side == 0) ? (sideDistX - deltaDistX) : (sideDistY - deltaDistY);
+            float dist;
+            if (is_diag) dist = diag_dist;
+            else dist = (side == 0) ? (sideDistX - deltaDistX) : (sideDistY - deltaDistY);
+
             dist *= cos_deg(ray_angle - game->player_a);
             if (dist < 0.0001f) dist = 0.0001f;
 
-            depth_buffer[x] = dist;
+            if (window_hit) {
+                window_dist *= cos_deg(ray_angle - game->player_a);
+                if (window_dist < 0.0001f) window_dist = 0.0001f;
+            }
 
-            float wall_height = (tile == 1 || tile == 2 || tile == 4) ? 2.5f : 0.5f;
+            if (x < 1024) win_zbuf[x] = window_hit ? window_dist : 1000.0f;
+            zbuf[x] = dist;
+
+            float wall_height = (tile == 1 || tile == 2 || (tile >= 6 && tile <= 9)) ? 2.5f : 0.5f;
 
             render_col(ch, cy, ray_dx, ray_dy, dist, tile, side, wall_height,
-                         table_hit, table_dist, table_x, table_y, table_side,
-                         game->player_x, game->player_y,
-                         game->textures[TEX_WALL], game->textures[TEX_WINDOW], game->textures[TEX_TABLE],
-                         &screen_start[x], game);
+                       game->player_x, game->player_y,
+                       game->textures[TEX_WALL], game->textures[TEX_WINDOW],
+                       &screen_start[x], game,
+                       is_diag, diag_coord,
+                       window_hit, window_dist, window_side);
         }
 
         if (!game->dialog_active) {
@@ -1346,14 +1582,14 @@ void doom(Window* win) {
             
             update_enemies(game, dt);
             update_projectiles(game, dt);
-            update_black_hole(win, game, dt);
+            update_black_hole(game, dt);
         }
         
         if (game->black_hole_active) {
             render_black_hole(cx, cy, ch, cw,
                              game->black_hole_x, game->black_hole_y,
                              game->player_x, game->player_y, game->player_a,
-                             game->black_hole_radius, depth_buffer);
+                             game->black_hole_radius, zbuf);
         }
         
         for (int i = 0; i < MAX_ENEMIES; i++) {
@@ -1362,24 +1598,44 @@ void doom(Window* win) {
                 render_sprite(cx, cy, ch, cw, 
                              game->enemies[i].x, game->enemies[i].y,
                              game->player_x, game->player_y, game->player_a,
-                             game->textures[TEX_ENEMY], 1.0f, depth_buffer, die_val);
+                             game->textures[TEX_ENEMY], 1.0f, zbuf,
+                             win_zbuf, die_val, 0.0f, 0.0f);
             }
         }
         
         for (int i = 0; i < MAX_PROJECTILES; i++) {
             if (game->projectiles[i].active) {
-                Bitmap* proj_tex = game->projectiles[i].is_player_bullet ? 
-                                game->textures[TEX_PLAYER_PROJECTILE] : 
-                                game->textures[TEX_ENEMY_PROJECTILE];
+                Bitmap* proj_tex = game->projectiles[i].is_player_bullet ? game->textures[TEX_PLAYER_PROJECTILE] : game->textures[TEX_ENEMY_PROJECTILE];
                 
                 float scale = game->projectiles[i].is_player_bullet ? 0.6f : 0.3f;
-                render_sprite(cx, cy, ch, cw,
-                            game->projectiles[i].x, game->projectiles[i].y,
-                            game->player_x, game->player_y, game->player_a,
-                            proj_tex, scale, depth_buffer, 1.0f);
+                float horizontal_offset = 0.0f;
+                float v_ofs = 0.0f;
+                if (game->projectiles[i].is_player_bullet) {
+                    float dx = game->projectiles[i].x - game->player_x;
+                    float dy = game->projectiles[i].y - game->player_y;
+                    float forward = dx * cos_deg(game->player_a) +
+                                    dy * sin_deg(game->player_a);
+                    float lateral = 0.45f * (8.0f - forward) / (8.0f - 0.8f);
+                    if (lateral < 0.0f) lateral = 0.0f;
+                    float angle_diff = atan2(lateral, forward) * 180.0f / 3.14159f;
+                    while (angle_diff > 180.0f) angle_diff -= 360.0f;
+                    while (angle_diff < -180.0f) angle_diff += 360.0f;
+
+                    float hand_angle = atan2(0.45f, 0.8f) * 180.0f / 3.14159f;
+                    float screen_path = angle_diff / hand_angle;
+                    if (screen_path < 0.0f) screen_path = 0.0f;
+                    if (screen_path > 1.0f) screen_path = 1.0f;
+                    horizontal_offset = cw * angle_diff / 72.0f;
+                    v_ofs = ch * 0.35f * screen_path;
+                }
+                render_sprite(cx, cy, ch, cw, game->projectiles[i].x, game->projectiles[i].y, 
+                    game->player_x, game->player_y, game->player_a, 
+                    proj_tex, scale, zbuf, win_zbuf, 1.0f,
+                    horizontal_offset, v_ofs);
             }
         }
-        draw_game_ui(cx, cy, game);
+        crosshair(cx, cy, cw, ch);
+        UI(cx, cy, game);
     }
     
     if (game->dialog_active) {
@@ -1407,9 +1663,9 @@ void doom(Window* win) {
                     float edge_intensity = 1.0f - ((float)dist_from_edge / border);
                     uint32 existing = buffer_row[x];
                     
-                    uint8 er = (existing >> 16) & 0xFF;
-                    uint8 eg = (existing >> 8) & 0xFF;
-                    uint8 eb = existing & 0xFF;
+                    uint8 er = CR(existing);
+                    uint8 eg = CG(existing);
+                    uint8 eb = CB(existing);
                     
                     int r = er + (int)(100 * intensity * edge_intensity);
                     int g = eg - (int)(50 * intensity * edge_intensity);
@@ -1422,6 +1678,7 @@ void doom(Window* win) {
                     buffer_row[x] = RGB(r, g, b);
                 }
             }
+
         }
     }
 
@@ -1463,32 +1720,38 @@ void doom(Window* win) {
     }
 
     if (game->flash_active) {
-        float intensity = 0;
-        float half_time = 1.0f;
-        if (game->flash_timer > half_time) {
-            intensity = (2.0f - game->flash_timer) / half_time;
-        } else {
-            intensity = game->flash_timer / half_time;
-        }
+        float intensity = game->flash_timer;
+        for (int y = 0; y < ch; y++) {
+            uint32* buffer_row = &g_back_buffer[(cy + y) * g_width + cx];
+            for (int x = 0; x < cw; x++) {
+                uint32 existing = buffer_row[x];
+                uint8 r = CR(existing);
+                uint8 g = CG(existing);
+                uint8 b = CB(existing);
 
-        if (intensity > 0) {
-            if (intensity > 1.0f) intensity = 1.0f;
-            for (int y = 0; y < ch; y++) {
-                uint32* buffer_row = &g_back_buffer[(cy + y) * g_width + cx];
-                for (int x = 0; x < cw; x++) {
-                    uint32 existing = buffer_row[x];
-                    uint8 r = (existing >> 16) & 0xFF;
-                    uint8 g = (existing >> 8) & 0xFF;
-                    uint8 b = existing & 0xFF;
+                r = (uint8)(r + (255 - r) * intensity);
+                g = (uint8)(g + (255 - g) * intensity);
+                b = (uint8)(b + (255 - b) * intensity);
 
-                    r = (uint8)(r + (255 - r) * intensity);
-                    g = (uint8)(g + (255 - g) * intensity);
-                    b = (uint8)(b + (255 - b) * intensity);
-
-                    buffer_row[x] = RGB(r, g, b);
-                }
+                buffer_row[x] = RGB(r, g, b);
             }
         }
+    }
+    render_hand(game, cx, cy, cw, ch);
+}
+
+static void free_textures(DoomGameState* game, int log) {
+    for (size_t i = 0; i < NUM_DOOM_TEXTURES; i++) {
+        if (!game->textures[i]) continue;
+        const DoomTextureDef* def = &DOOM_TEXTURES_DEFS[i];
+        if (def->type == TEX_TYPE_BMP) texcache_rel(def->identifier);
+        else free_bmp(game->textures[i]);
+        if (log) {
+            if (def->type == TEX_TYPE_BMP) kprint("[DOOM] released BMP texture '%s' from cache\n", def->identifier);
+            else if (def->type == TEX_TYPE_PNG) kprint("[DOOM] freed PNG texture '%s'\n", def->identifier);
+            else kprint("[DOOM] freed procedural texture '%s'\n", def->identifier);
+        }
+        game->textures[i] = NULL;
     }
 }
 
@@ -1505,33 +1768,19 @@ void doom_cleanup(Window* win) {
     if (p->data) {
         DoomGameState* game = (DoomGameState*)p->data;
         
-        if (game->music_handle != -1) {
-            ac97_stop_voice(game->music_handle);
-            game->music_handle = -1;
-        }
+        stop_music(game);
 
         if (game->melt_offsets) kfree(game->melt_offsets);
         if (game->melt_buffer) kfree(game->melt_buffer);
         game->melt_offsets = NULL;
         game->melt_buffer = NULL;
 
-        if (game->current_dialog_icon) {
-            texcache_rel(game->current_dialog_ptr[game->current_dialog_idx].icon_path);
-            game->current_dialog_icon = NULL;
+        if (game->dialog_speaker) {
+            texcache_rel(dialog_icon(&game->current_dialog_ptr[0]));
+            game->dialog_speaker = NULL;
         }
 
-        for (size_t i = 0; i < NUM_DOOM_TEXTURES; i++) {
-            if (game->textures[i]) {
-                if (DOOM_TEXTURES_DEFS[i].type == TEX_TYPE_BMP) {
-                    texcache_rel(DOOM_TEXTURES_DEFS[i].identifier);
-                    kprint("[DOOM] released BMP texture '%s' from cache\n", DOOM_TEXTURES_DEFS[i].identifier);
-                } else if (DOOM_TEXTURES_DEFS[i].type == TEX_TYPE_PROCEDURAL) {
-                    free_bmp(game->textures[i]);
-                    kprint("[DOOM] freed procedural texture '%s'\n", DOOM_TEXTURES_DEFS[i].identifier);
-                }
-                game->textures[i] = NULL;
-            }
-        }
+        free_textures(game, 1);
     }
 
     if (p->data) {
@@ -1542,7 +1791,7 @@ void doom_cleanup(Window* win) {
     kprint("[DOOM] cleanup is done\n");
 }
 
-void launch_doom() {
+void launch_DOOM() {
     init_fog_table();
     
     Process* p = create_process("Doom");
@@ -1569,23 +1818,13 @@ void launch_doom() {
     kprint("[DOOM] loading textures...\n");
     
     BOOL all_textures_loaded = TRUE;
-    
+
     for (size_t i = 0; i < NUM_DOOM_TEXTURES; i++) {
         const DoomTextureDef* def = &DOOM_TEXTURES_DEFS[i];
-        
-        if (def->type == TEX_TYPE_BMP) {
-            game->textures[i] = texcache_get(def->identifier);
-            kvalid();
-            
-            if (!game->textures[i]) {
-                kprint("ERROR: Failed to load BMP texture '%s'\n", def->identifier);
-                all_textures_loaded = FALSE;
-            } else {
-                kprint("[DOOM] loaded BMP texture '%s'\n", def->identifier);
-            }
-        } else if (def->type == TEX_TYPE_PROCEDURAL) {
-            uint32 prim, sec, acc;
-            
+
+        if (def->type == TEX_TYPE_PROCEDURAL) {
+            uint32 prim = COLOR_PRIMARY, sec = COLOR_SECONDARY, acc = COLOR_ACCENT;
+
             if (strcmp(def->identifier, "enemy") == 0) {
                 prim = ENEMY_COLOR_PRIMARY;
                 sec = ENEMY_COLOR_SECONDARY;
@@ -1598,38 +1837,36 @@ void launch_doom() {
                 prim = ENEMY_PROJ_COLOR_PRIMARY;
                 sec = ENEMY_PROJ_COLOR_SECONDARY;
                 acc = ENEMY_PROJ_COLOR_ACCENT;
-            } else {
-                prim = COLOR_PRIMARY;
-                sec = COLOR_SECONDARY;
-                acc = COLOR_ACCENT;
             }
-            
-            game->textures[i] = draw_p_bmp(
-                def->data.procedural.pattern,
-                prim, sec, acc,
-                def->data.procedural.transparent_idx
-            );
+
+            game->textures[i] = draw_p_bmp(def->pattern, prim, sec, acc, 0);
+        } else {
+            const char* kind = (def->type == TEX_TYPE_BMP) ? "BMP" : "PNG";
+
+            if (def->type == TEX_TYPE_BMP) {
+                game->textures[i] = texcache_get(def->identifier);
+                kvalid();
+            } else {
+                game->textures[i] = load_png((char*)def->identifier);
+            }
+
+            if (!game->textures[i]) {
+                kprint("ERROR: Failed to load %s texture '%s'\n", kind, def->identifier);
+                all_textures_loaded = FALSE;
+            } else {
+                kprint("[DOOM] loaded %s texture '%s'\n", kind, def->identifier);
+            }
         }
     }
 
     if (!all_textures_loaded) {
         kprint("ERROR: couldn't load some textures\n");
-        
-        for (size_t i = 0; i < NUM_DOOM_TEXTURES; i++) {
-            if (game->textures[i]) {
-                if (DOOM_TEXTURES_DEFS[i].type == TEX_TYPE_BMP) {
-                    texcache_rel(DOOM_TEXTURES_DEFS[i].identifier);
-                } else if (DOOM_TEXTURES_DEFS[i].type == TEX_TYPE_PROCEDURAL) {
-                    free_bmp(game->textures[i]);
-                }
-            }
-        }
-        
+        free_textures(game, 0);
         kfree(game);
         cleanup_process(p->pid);
         return;
     }
-    
+
     kprint("[DOOM] All textures loaded successfully.\n");
     
     p->data = game;
@@ -1638,15 +1875,7 @@ void launch_doom() {
     if (!w) {
         kprint("ERROR: Failed to create window for DOOM\n");
         
-        for (size_t i = 0; i < NUM_DOOM_TEXTURES; i++) {
-            if (game->textures[i]) {
-                if (DOOM_TEXTURES_DEFS[i].type == TEX_TYPE_BMP) {
-                    texcache_rel(DOOM_TEXTURES_DEFS[i].identifier);
-                } else if (DOOM_TEXTURES_DEFS[i].type == TEX_TYPE_PROCEDURAL) {
-                    free_bmp(game->textures[i]);
-                }
-            }
-        }
+        free_textures(game, 0);
         
         kfree(game);
         p->data = NULL;
@@ -1655,9 +1884,8 @@ void launch_doom() {
     }
 
     w->content_renderer = doom;
+    w->animated_refresh = TRUE;
     w->on_close = doom_cleanup;
     
     register_for_process(p->pid, w);
-    
-    kprint("[DOOM] Window created successfully (PID: %d)\n", p->pid);
 }

@@ -22,7 +22,10 @@ typedef struct Process {
     struct Window* window;
     void* data; //uspc
     BOOL proc_isowner;
-    FAT_DirList* wallpaper_files;
+    BOOL is_pebble;
+    char* pebble_guide;
+    FAT_DirList* wllp_images;
+    struct GremJob* grem_job;
 
     char buf[MAX_SHBUF_SIZE];
     int curr_buf_len;

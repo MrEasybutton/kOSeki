@@ -30,6 +30,8 @@ typedef struct {
     int img_width;
     int img_height;
     uint32* pixels;
+    int image_state;
+    uint32 image_memory_bytes;
 
     uint32** frames;
     int* delays;

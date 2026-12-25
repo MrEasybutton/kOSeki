@@ -1,0 +1,15 @@
+{
+    "badge_path": [
+        "/SYSTEM/kaela/spr_GRIN.png",
+        "/SYSTEM/reaper/angycalli.png",
+        "/SYSTEM/reaper/chasecalli.png",
+        ""
+    ],
+    "plush_path": "/SYSTEM/kaela/beebsplush.PNG",
+    "wallpaper": "",
+    "mouse_sens": 100,
+    "timezone": 8,
+    "idle_secs": 30,
+    "draw_perf_widget": 0,
+    "beebs_sink_win": 0
+}

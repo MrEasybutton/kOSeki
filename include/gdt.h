@@ -16,10 +16,14 @@ typedef struct {
 
 typedef struct {
     uint16 limit; // limit size of all GDT segments
+#if defined(__x86_64__)
+    uint64 base_address; // base address of the first GDT segment
+#else
     uint32 base_address; // base address of the first GDT segment
+#endif
 } __attribute__((packed)) GDT_PTR;
 
-extern void load_gdt(uint32 gdt_ptr);
+extern void load_gdt(const GDT_PTR *gdt_ptr);
 
 //fill GDT entries
 void gdt_set_entry(int index, uint32 base, uint32 limit, uint8 access, uint8 gran);

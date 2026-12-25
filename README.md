@@ -28,7 +28,7 @@ As of v3.0.2, kOSeki is also able to run on actual hardware! Here's some photos 
 ![all ur devices are belong to biboo](images_readme/rockhard.png)
 ![all ur devices are belong to biboo 2](images_readme/rockhard2.png)
 
-## **what's new**
+## **features**
 
 - robust VBE 118h GUI (16M colours), with double-buffering, render caches, dirty-rects
 - built-in "kernel-space" applications based on the holomems!
@@ -45,7 +45,48 @@ As of v3.0.2, kOSeki is also able to run on actual hardware! Here's some photos 
 - raytracing demo
 - biboo (what else could you want)
 
-> DISCLAIMER: I am not affiliated with COVER Corp concerning the development of kOSeki v3.0.
+## **whats new in v3.67**
+
+> Once again, here's another major update midway to v4.0! <br>
+> I didn't plan for this to release so late, but theres so much to this update that I couldn't bear to leave out! Thank you for your patience! <br>
+> I hope you'll love this update as well, there's a lot that has been updated, fixed and added here :D
+
+> note (12/25): unexpected business occurred so gimme a few days to update the readme completely!! gomennasai...
+
+- biboo67, the world's greatest desktop pet! (unverified claim)
+- mouse scroll-wheel support
+- resizable windows!
+- YEET (program/file launcher with alias support, fuzzy-match)
+- proper x86_64 support! (i386, x86_64)
+- persistent system config (JDON)
+- More content in my curated disk image bundle!
+    - Self-produced tracks updated + sample files (`.WAH`, `.RYS`, `.txt`, `.bx2`, `.mp3`, `.pebble`)
+    - Now with BibooSSR wallpaper by [@AcornWhisker](https://x.com/acornwhisker) and music by [ZeaLRet (distributed by @huan_yan11)](https://x.com/huan_yan11)
+- custom wallpapers, more settings in Preferences
+- WAHtercolour v2 (undo/redo, flood-fill, text, eyedropper, fixed alpha and dimension handling)
+- GEMm-chan the task manager!
+- GSH, click on any app and Kaela will explain it!
+- CL Studio v2 (reworked operatic synth, fun 808s)
+- App-specific guide button (shortcut ALT+G, supported for Pebbles thru manifest.JDON)
+- Baetracer v2 (trig fixes for raytracer, and new voxel engine mode!)
+- Novella v2 (guards for running BAUx2 scripts, cursor-seeking in scrollbar)
+- Expanded PON library for native functions in BAUx2, basic array support
+- ita-bag screensaver! movable badges and custom images!
+- Shoebox Games v2 (connection and lwipopts fixes, unified jame contract/API)
+- DOOM v2 (reworked maps, glass support, ending dialogue, fixes)
+- Reaper Browser v2 (improved html parsing, mem fixes, error pages, Jump King)
+- Casefiles v2 (migration to PON API)
+- New commands [`grem` (grep-style content search), `expr` (a {op} b evaluation)]
+- Added shortcuts for window-cycling (Alt+Tab), restart (Ctrl+Alt+R), shutdown (Ctrl+Alt+Q)
+- internal fixes, BSOD (Bweh Screen Of Death) splash screen for flagging system halt (GP)
+- improved startup times
+- improved handling for hardware and dichotomous image loading (hypervisor, hardware vs QEMU)
+- more misc. system optimisations, fixes
+
+
+---
+
+> DISCLAIMER: I am not affiliated with COVER Corp concerning the development of kOSeki v3.0.<br>
 > kOSeki is an unofficial fan project, not directly affiliated with, maintained or sponsored by COVER Corp or hololive production.
 
 ## **desktop guide**
@@ -88,8 +129,6 @@ Like typical operating systems, kOSeki has a dedicated rock hard command shell f
 The `geowfetch` command works just like neofetch/fastfetch and will display actual RAM, disk and CPU info, with a cute ASCII Pebble on the side :D
 
 ![whatdowedowithabrainrottedbiboo](images_readme/geowfetch.png)
-
-> There is a limitation in kOSeki which is that it does not support mouse scrolling. This is because the PS/2 mouse originally uses 3-byte mouse packets, so no field for the scroll wheel. You can still scroll using the scrollbar thumb, which will be there in every app that has scrollable content (pbsh, casefiles, novella, CL media, Reaper). sorry!! 
 
 ### **Casefiles**
 
@@ -230,7 +269,9 @@ Shoebox Games introduces multiplayer gaming in kOSeki, through 2 "exciting" game
 
 ![I'M. NOT. AGGRESSIVE!!! RAHHHHHH](images_readme/IMNOTAGGRESSIVE.png)
 
-Stuff I'll add in the next 2 updates:
+Stuff I'll add in the next few updates:
+- POKAJAN??
+- Slither.io
 - Binted (boat race)
 - GKLM (trivia)
 - GremS (grem-sucking game a la hungry hungry hippos)

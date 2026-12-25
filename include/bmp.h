@@ -29,14 +29,18 @@ typedef struct {
     int width;
     int height;
     uint32* data;
+    BOOL has_alpha;
 } Bitmap;
 
 Bitmap* load_bmp(char* filename);
 int save_bmp(const char* filename, Bitmap* bmp);
 void free_bmp(Bitmap* bmp);
 
-Bitmap* load_wah_image(char* filename);
+Bitmap* load_wah(char* filename);
+Bitmap* load_png_limited(char* filename, uint32 max_file_size, uint32 max_pixels);
 int save_wah(const char* filename, Bitmap* bmp);
+
+Bitmap* load_png(char* filename);
 
 void draw_bmp(char* filename, int x, int y);
 void draw_bmp_fit(char* filename, int x, int y, int dst_w, int dst_h);
@@ -46,5 +50,6 @@ void predraw_bmp_icn(char* pixel_data, int src_w, int src_h, int src_row_padded,
 void predraw_bmp_fit(char* pixel_data, int src_w, int src_h, int src_row_padded, int x, int y, int dst_w, int dst_h);
 
 void draw_objbmp(Bitmap* bmp, int x, int y, int dst_w, int dst_h);
+void draw_objbmp_alpha(Bitmap* bmp, int x, int y, int dst_w, int dst_h, uint8 opacity);
 
 #endif

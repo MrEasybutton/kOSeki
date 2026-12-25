@@ -81,6 +81,6 @@ void net_send_arp_req(uint32 target_ip);
 void net_ping(uint32 target_ip);
 void net_send_udp(uint32 dest_ip, uint16 src_port, uint16 dest_port, uint8* payload, uint16 payload_len);
 void net_register_udp_handler(uint16 port, udp_handler_t handler);
-void net_poll();
+BOOL net_poll(void);
 
 #endif

@@ -1,8 +1,7 @@
 #ifndef GAWRCULATOR_H
 #define GAWRCULATOR_H
-
 #include "types.h"
 
-void launch_gawrculator();
+void launch_Gawrculator();
 
 #endif

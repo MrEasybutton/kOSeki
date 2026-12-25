@@ -24,7 +24,7 @@ typedef struct {
     int drag_start_y_ofs;
     BOOL is_hovered;
 
-    int bar_x, bar_y, bar_width, bar_height;
+    int bar_x, bar_y, bar_w, bar_h;
     int thumb_x, thumb_y, thumb_width, thumb_height;
 } ScrollView;
 
@@ -57,8 +57,13 @@ static BOOL advance_col_tag(const char** ptr) {
     return FALSE;
 }
 
-int count_terminal_lines(const char* buffer, int max_chars_per_line) {
-    if (!buffer || max_chars_per_line <= 0) return 0;
+static int chars_per_line(Window* win, int font_w) {
+    int n = (win->width - (2 * WIN_BORDER) - 12) / font_w;
+    return (n > 0) ? n : 1;
+}
+
+int get_line_count(const char* buffer, int max_line_chars) {
+    if (!buffer || max_line_chars <= 0) return 0;
     
     int line_count = 0;
     const char* ptr = buffer;
@@ -66,27 +71,21 @@ int count_terminal_lines(const char* buffer, int max_chars_per_line) {
     while (*ptr != '\0') {
         int chars_in_line = 0;
         
-        while (*ptr != '\0' && *ptr != '\n' && chars_in_line < max_chars_per_line) {
+        while (*ptr != '\0' && *ptr != '\n' && chars_in_line < max_line_chars) {
             if (advance_col_tag(&ptr)) continue;
             ptr++;
             chars_in_line++;
         }
-        
         line_count++;
         
-        if (*ptr == '\n') {
-            ptr++;
-        }
-        
-        if (chars_in_line >= max_chars_per_line && *ptr != '\0' && *ptr != '\n') {
-            
-        }
+        if (*ptr == '\n') ptr++;
+        // if (chars_in_line >= max_line_chars && *ptr != '\0' && *ptr != '\n') {  }
     }
     
     return line_count;
 }
 
-void pebbleshell(Window* win) {
+void render_pbsh(Window* win) {
     if (!win) return;
 
     Process* p = get_process(win->pid);
@@ -110,21 +109,21 @@ void pebbleshell(Window* win) {
 
     if (font_width <= 0 || font_height <= 0) return;
 
-    int max_chars_per_line = content_width / font_width;
-    if (max_chars_per_line <= 0) max_chars_per_line = 1;
-    int max_visible_lines = (content_height - 10) / font_height;
-    if (max_visible_lines <= 0) max_visible_lines = 1;
+    int max_line_chars = chars_per_line(win, font_width);
+    if (max_line_chars <= 0) max_line_chars = 1;
+    int max_vis_lines = (content_height - 10) / font_height;
+    if (max_vis_lines <= 0) max_vis_lines = 1;
 
     const char* TERM_PROMPT = "$BIBOO > ";
-    int prompt_len = 9; //len of above
+    int prompt_len = 9;
     
-    int total_lines = count_terminal_lines(p->buf, max_chars_per_line);
+    int total_lines = get_line_count(p->buf, max_line_chars);
     
-    sv->view_height = max_visible_lines * font_height;
+    sv->view_height = max_vis_lines * font_height;
     sv->content_height = total_lines * font_height;
     sv->max_y_ofs = (sv->content_height > sv->view_height) ? (sv->content_height - sv->view_height) : 0;
     
-    int max_scroll_ofs = total_lines - max_visible_lines;
+    int max_scroll_ofs = total_lines - max_vis_lines;
     if (max_scroll_ofs < 0) max_scroll_ofs = 0;
     
     sv->y_ofs = p->scroll_ofs * font_height;
@@ -152,7 +151,7 @@ void pebbleshell(Window* win) {
     while (*render_ptr != '\0' && current_line < p->scroll_ofs) {
         int chars_in_line = 0;
         
-        while (*render_ptr != '\0' && *render_ptr != '\n' && chars_in_line < max_chars_per_line) {
+        while (*render_ptr != '\0' && *render_ptr != '\n' && chars_in_line < max_line_chars) {
             if (advance_col_tag((const char**)&render_ptr)) continue;
             render_ptr++;
             chars_in_line++;
@@ -169,11 +168,12 @@ void pebbleshell(Window* win) {
     uint32 default_color = RGB(255, 255, 255);
     uint32 cur_color = default_color;
     while (*render_ptr != '\0' && 
-           lines_rendered < max_visible_lines && 
+           lines_rendered < max_vis_lines && 
            (draw_y + font_height) <= (content_y + content_height - 5)) {
         
         int draw_x = content_x + 5;
-        
+        cur_color = default_color;
+
         //ignore them tags
         const char* temp_ptr = render_ptr;
         while (*temp_ptr) {
@@ -203,12 +203,13 @@ void pebbleshell(Window* win) {
             }
             // advance tags n prompt
             render_ptr = (char*)(temp_ptr + prompt_len);
+            cur_color = default_color;
         }
 
         int chars_drawn = at_prompt ? prompt_len : 0;
         char line_buf[256];
         int lbuf_len = 0;
-        while (*render_ptr != '\0' && *render_ptr != '\n' && chars_drawn < max_chars_per_line && lbuf_len < 255) {
+        while (*render_ptr != '\0' && *render_ptr != '\n' && chars_drawn < max_line_chars && lbuf_len < 255) {
             if (strncmp(render_ptr, "<C:", 3) == 0) {
                 int tag_len = 3;
                 const char* tag_ptr = render_ptr + 3;
@@ -306,34 +307,32 @@ void pebbleshell(Window* win) {
         }
     }
     
-    if (total_lines > max_visible_lines) {
-        sv->bar_x = content_width - 14;
-        sv->bar_y = 5;
-        sv->bar_width = 12;
-        sv->bar_height = sv->view_height;
+    if (total_lines > max_vis_lines) {
+        sv->bar_x = content_width - 12;
+        sv->bar_y = 0;
+        sv->bar_w = 12;
+        sv->bar_h = content_height;
 
         if (sv->content_height > 0) {
-            sv->thumb_height = (sv->bar_height * sv->view_height) / sv->content_height;
+            sv->thumb_height = (sv->bar_h * sv->view_height) / sv->content_height;
             if (sv->thumb_height < 20) sv->thumb_height = 20;
-            if (sv->thumb_height > sv->bar_height) sv->thumb_height = sv->bar_height;
+            if (sv->thumb_height > sv->bar_h) sv->thumb_height = sv->bar_h;
         } else {
-            sv->thumb_height = sv->bar_height;
+            sv->thumb_height = sv->bar_h;
         }
         
         if (sv->max_y_ofs > 0) {
-            sv->thumb_y = sv->bar_y + (sv->y_ofs * (sv->bar_height - sv->thumb_height)) / sv->max_y_ofs;
+            sv->thumb_y = sv->bar_y + (sv->y_ofs * (sv->bar_h - sv->thumb_height)) / sv->max_y_ofs;
         } else {
             sv->thumb_y = sv->bar_y;
         }
-        sv->thumb_x = sv->bar_x + 2;
-        sv->thumb_width = sv->bar_width + 4;
+        sv->thumb_x = sv->bar_x;
+        sv->thumb_width = sv->bar_w;
 
-        rect_grad(content_x + sv->bar_x, content_y + sv->bar_y, sv->bar_width, sv->bar_height, 
-                  RGB(40, 40, 40), RGB(40, 40, 40));
+        rect_grad(content_x + sv->bar_x, content_y + sv->bar_y, sv->bar_w, sv->bar_h, RGB(40, 40, 40), RGB(40, 40, 40));
         
-        uint32 thumb_color = sv->is_hovered ? RGB(200, 200, 200) : RGB(180, 180, 180);
-        rect_grad(content_x + sv->bar_x + 2, content_y + sv->thumb_y + 2, sv->bar_width - 4, sv->thumb_height - 4,
-                  thumb_color, RGB(120, 120, 120));
+        uint32 thumb_col = sv->is_hovered ? RGB(200, 200, 200) : RGB(180, 180, 180);
+        rect_grad(content_x + sv->bar_x + 2, content_y + sv->thumb_y + 2, sv->bar_w - 4, sv->thumb_height - 4, thumb_col, RGB(120, 120, 120));
     }
 }
 
@@ -346,19 +345,18 @@ void pbsh_handle_scroll(Window* win, int scroll_delta) {
     
     const FontInfo* font_info = get_font_info(FONT);
     if (!font_info || font_info->width <= 0 || font_info->height <= 0) return;
-
-    int content_width = win->width - (2 * WIN_BORDER);
+    
     int content_height = win->height - TITLEBAR_H - (2 * WIN_BORDER);
-    int max_chars_per_line = content_width / font_info->width;
-    if (max_chars_per_line <= 0) max_chars_per_line = 1;
-    int max_visible_lines = (content_height - 10) / font_info->height;
-    if (max_visible_lines <= 0) max_visible_lines = 1;
+    int max_line_chars = chars_per_line(win, font_info->width);
+    if (max_line_chars <= 0) max_line_chars = 1;
+    int max_vis_lines = (content_height - 10) / font_info->height;
+    if (max_vis_lines <= 0) max_vis_lines = 1;
 
-    int total_lines = count_terminal_lines(p->buf, max_chars_per_line);
+    int total_lines = get_line_count(p->buf, max_line_chars);
     
     p->scroll_ofs += scroll_delta;
 
-    int max_scroll_ofs = total_lines - max_visible_lines;
+    int max_scroll_ofs = total_lines - max_vis_lines;
     if (max_scroll_ofs < 0) max_scroll_ofs = 0;
 
     if (p->scroll_ofs > max_scroll_ofs) {
@@ -370,10 +368,7 @@ void pbsh_handle_scroll(Window* win, int scroll_delta) {
 
     if (p->scroll_ofs < max_scroll_ofs) {
         p->is_scrolled = TRUE;
-    } else {
-        //clear at bottom
-        p->is_scrolled = FALSE;
-    }
+    } else p->is_scrolled = FALSE;
 }
 
 void pbsh_m_down(Window* win, int x, int y) {
@@ -414,25 +409,23 @@ void pbsh_m_move(Window* win, int x, int y) {
     }
 
     if (sv->is_dragging) {
-        int content_width = win->width - (2 * WIN_BORDER);
         int content_height = win->height - TITLEBAR_H - (2 * WIN_BORDER);
         const FontInfo* font_info = get_font_info(FONT);
         if (!font_info || font_info->width <= 0 || font_info->height <= 0) return;
 
-        int max_chars_per_line = content_width / font_info->width;
-        if (max_chars_per_line <= 0) max_chars_per_line = 1;
-        int max_visible_lines = (content_height - 10) / font_info->height;
-        if (max_visible_lines <= 0) max_visible_lines = 1;
-        int total_lines = count_terminal_lines(p->buf, max_chars_per_line);
+        int max_line_chars = chars_per_line(win, font_info->width);
+        if (max_line_chars <= 0) max_line_chars = 1;
+        int max_vis_lines = (content_height - 10) / font_info->height;
+        if (max_vis_lines <= 0) max_vis_lines = 1;
+        int total_lines = get_line_count(p->buf, max_line_chars);
         
         int dy = y - sv->drag_start_y;
-        int thumb_travel = sv->bar_height - sv->thumb_height;
-        int max_scroll_ofs = total_lines - max_visible_lines;
+        int thumb_travel = sv->bar_h - sv->thumb_height;
+        int max_scroll_ofs = total_lines - max_vis_lines;
         if (max_scroll_ofs < 0) max_scroll_ofs = 0;
         
         int ofs_delta = (thumb_travel > 0) ? (dy * max_scroll_ofs) / thumb_travel : 0;
         int new_scroll_ofs = sv->drag_start_y_ofs + ofs_delta;
-
         if (new_scroll_ofs < 0) new_scroll_ofs = 0;
         if (new_scroll_ofs > max_scroll_ofs) new_scroll_ofs = max_scroll_ofs;
         
@@ -466,23 +459,26 @@ void launch_pbsh() {
     memset(sv, 0, sizeof(ScrollView));
     p->data = sv;
 
-    strcpy(p->buf, "PebbleShell v1.0\n"
-                    "Use with caution! :D\n"
-                    "$BIBOO > ");
+    strcpy(p->buf, "PebbleShell v2.0\n"
+                   "Use with caution! :D\n"
+                   "$BIBOO > ");
     p->curr_buf_len = strlen(p->buf);
     p->scroll_ofs = 0;
     p->is_scrolled = FALSE;
 
-    Window* w = window(p->pid, "kOSeki Pebbleshell", -1, -1, 330, 240);
+    Window* w = window(p->pid, "kOSeki Pebbleshell", -1, -1, 340, 240);
     if (!w) {
         kfree(sv);
         cleanup_process(p->pid);
         return;
     }
 
-    w->content_renderer = pebbleshell;
+    w->min_width = 340;
+    w->min_height = 240;
+    w->content_renderer = render_pbsh;
     w->on_close = pbsh_cleanup;
     w->on_mouse_down = pbsh_m_down;
     w->on_mouse_up = pbsh_m_up;
     w->on_mouse_move = pbsh_m_move;
+    w->on_scroll = pbsh_handle_scroll;
 }

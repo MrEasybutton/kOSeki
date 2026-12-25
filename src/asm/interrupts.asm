@@ -2,6 +2,90 @@ section .text
     extern exception_handler
     extern irq_handler
 
+%ifdef ARCH_X86_64
+BITS 64
+interrupt_handler:
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rbp
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+
+    mov r12, rsp
+    mov rdi, r12
+    and rsp, -16
+    cld
+
+    mov rax, [r12 + 120]
+    cmp rax, 32
+    jb .call_exception
+    cmp rax, 48
+    jb .call_irq
+
+.call_exception:
+    call exception_handler
+    jmp .done
+
+.call_irq:
+    call irq_handler
+
+.done:
+    mov rsp, r12
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbp
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    add rsp, 16
+    iretq
+
+%macro EXCEPTION_NOERR 1
+  global exception_%1
+  exception_%1:
+    cli
+    push qword 0
+    push strict dword %1
+    jmp interrupt_handler
+%endmacro
+
+%macro EXCEPTION_ERR 1
+  global exception_%1
+  exception_%1:
+    cli
+    push qword %1
+    jmp interrupt_handler
+%endmacro
+
+%macro IRQ 2
+  global irq_%1
+  irq_%1:
+    cli
+    push qword 0
+    push strict dword %2
+    jmp interrupt_handler
+%endmacro
+%else
+BITS 32
 interrupt_handler:
     pusha
     xor eax, eax
@@ -48,8 +132,8 @@ interrupt_handler:
   global exception_%1
   exception_%1:
     cli
-    push byte 0
-    push byte %1
+    push dword 0
+    push dword %1
     jmp interrupt_handler
 %endmacro
 
@@ -57,7 +141,7 @@ interrupt_handler:
   global exception_%1
   exception_%1:
     cli
-    push byte %1
+    push dword %1
     jmp interrupt_handler
 %endmacro
 
@@ -65,10 +149,11 @@ interrupt_handler:
   global irq_%1
   irq_%1:
     cli
-    push byte 0
-    push byte %2
+    push dword 0
+    push dword %2
     jmp interrupt_handler
 %endmacro
+%endif
 
 ;handlers
 

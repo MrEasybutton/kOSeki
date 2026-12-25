@@ -1,0 +1,193 @@
+OFFCOLLAB PON;
+
+RUFF count = 67;
+RUFF area_w = 300;
+RUFF area_h = 276;
+RUFF orange = PON.rgb(255, 145, 35);
+
+RUFF px, py, vx, vy, next_px, next_py, next_vx, next_vy, kfp = BAUBAU(count, 0);
+
+PON.window("KFP Simulator!!", 300, 300);
+PON.rect(0, 0, 296, 276, PON.rgb(0, 0, 0));
+PON.image("kiwawa.wah", 0, 0, 296, 276, 160);
+
+RUFF title = PON.label(12, 8, "this is boids algo", PON.rgb(245, 237, 247));
+RUFF status = PON.label(12, 24, "", PON.rgb(189, 172, 165));
+RUFF status_next = 10;
+RUFF seed = 676767;
+RUFF nb, fx, fy, ax, ay, sx, sy = BAUBAU(count, 0);
+RUFF tx = 150;
+RUFF ty = 160;
+RUFF target_next = 0;
+RUFF max_x = area_w - 8;
+RUFF max_y = area_h - 8;
+
+RUFF cx = area_w / 2;
+RUFF cy = (50 + area_h) / 2;
+RUFF i = 0;
+RUFF col = 0;
+RUFF row = 0;
+PERO (i < count) {
+    px[i] = 30 + col * 24;
+    py[i] = 62 + row * 28;
+    vx[i] = -(py[i] - cy) * 0.025;
+    vy[i] =  (px[i] - cx) * 0.025;
+    next_px[i] = px[i];
+    next_py[i] = py[i];
+    next_vx[i] = vx[i];
+    next_vy[i] = vy[i];
+    kfp[i] = PON.circle(px[i], py[i], 3, orange);
+
+    i = i + 1;
+    col = col + 1;
+    FUWA (col >= 11) {
+        col = 0;
+        row = row + 1;
+    }
+}
+
+RUFF frame = 0;
+RUFFIAN update() {
+    RUFF i = 0;
+    RUFF j = 0;
+    RUFF swap = nil;
+    RUFF dx = 0;
+    RUFF dy = 0;
+    RUFF d2 = 0;
+    RUFF inv = 0;
+    RUFF sp2 = 0;
+
+    FUWA(frame >= target_next) {
+        seed = (seed * 1229 + 12345) % 65536;
+        tx = 30 + seed / 65536 * (area_w - 60);
+        seed = (seed * 1229 + 12345) % 65536;
+        ty = 70 + seed / 65536 * (area_h - 100);
+        target_next = frame + 200;
+    }
+
+    PERO(i < count) {
+        nb[i] = 0;
+        fx[i] = 0;
+        fy[i] = 0;
+        ax[i] = 0;
+        ay[i] = 0;
+        sx[i] = 0;
+        sy[i] = 0;
+        i = i + 1;
+    }
+
+    i = 0;
+    PERO(i < count) {
+        j = i + 1;
+        PERO (j < count) {
+            dx = px[j] - px[i];
+            dy = py[j] - py[i];
+            d2 = dx * dx + dy * dy;
+
+            FUWA(d2 > 0) {
+                FUWA(d2 < 670) {
+                    nb[i] = nb[i] + 1;
+                    nb[j] = nb[j] + 1;
+                    fx[i] = fx[i] + px[j];
+                    fy[i] = fy[i] + py[j];
+                    fx[j] = fx[j] + px[i];
+                    fy[j] = fy[j] + py[i];
+                    ax[i] = ax[i] + vx[j];
+                    ay[i] = ay[i] + vy[j];
+                    ax[j] = ax[j] + vx[i];
+                    ay[j] = ay[j] + vy[i];
+
+                    FUWA (d2 < 400) {
+                        inv = 1 / d2;
+                        sx[i] = sx[i] - dx * inv;
+                        sy[i] = sy[i] - dy * inv;
+                        sx[j] = sx[j] + dx * inv;
+                        sy[j] = sy[j] + dy * inv;
+                    }
+                }
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+
+    i = 0;
+    PERO (i < count) {
+        next_vx[i] = vx[i];
+        next_vy[i] = vy[i];
+
+        FUWA(nb[i] > 0) {
+            inv = 1 / nb[i];
+            next_vx[i] = vx[i] + (fx[i] * inv - px[i]) * 0.0005 + (ax[i] * inv - vx[i]) * 0.03 + sx[i] * 3.0;
+            next_vy[i] = vy[i] + (fy[i] * inv - py[i]) * 0.0005 + (ay[i] * inv - vy[i]) * 0.03 + sy[i] * 3.0;
+        }
+
+        next_vx[i] = next_vx[i] + (tx - px[i]) * 0.0008;
+        next_vy[i] = next_vy[i] + (ty - py[i]) * 0.0008;
+
+        seed = (seed * 1229 + 12345) % 65536;
+        next_vx[i] = next_vx[i] + (seed / 65536 - 0.5) * 0.4;
+        seed = (seed * 1229 + 12345) % 65536;
+        next_vy[i] = next_vy[i] + (seed / 65536 - 0.5) * 0.4;
+
+        sp2 = next_vx[i] * next_vx[i] + next_vy[i] * next_vy[i];
+        FUWA(sp2 > 25.0) {
+            next_vx[i] = next_vx[i] * 0.96;
+            next_vy[i] = next_vy[i] * 0.96;
+        }
+        FUWA(sp2 < 6.25) {
+            FUWA(sp2 < 0.0001) {
+                next_vx[i] = 2.5;
+                next_vy[i] = 0;
+            }
+            FUWA(sp2 >= 0.0001) {
+                next_vx[i] = next_vx[i] * 1.05;
+                next_vy[i] = next_vy[i] * 1.05;
+            }
+        }
+
+        next_px[i] = px[i] + next_vx[i];
+        next_py[i] = py[i] + next_vy[i];
+
+        FUWA(next_px[i] < 8) {
+            next_px[i] = 8;
+            next_vx[i] = -next_vx[i];
+        }
+        FUWA(next_px[i] > max_x) {
+            next_px[i] = max_x;
+            next_vx[i] = -next_vx[i];
+        }
+        FUWA(next_py[i] < 50) {
+            next_py[i] = 50;
+            next_vy[i] = -next_vy[i];
+        }
+        FUWA(next_py[i] > max_y) {
+            next_py[i] = max_y;
+            next_vy[i] = -next_vy[i];
+        }
+
+        i = i + 1;
+    }
+
+    swap = px;
+    px = next_px;
+    next_px = swap;
+    swap = py;
+    py = next_py;
+    next_py = swap;
+    swap = vx;
+    vx = next_vx;
+    next_vx = swap;
+    swap = vy;
+    vy = next_vy;
+    next_vy = swap;
+    PON.moveCircles(kfp, px, py);
+
+    frame = frame + 1;
+    FUWA(frame >= status_next) {
+        PON.setText(status, "frame: [" + frame + "]");
+        status_next = frame + 10;
+    }
+}
+
+PON.onFrame(update);
