@@ -358,12 +358,7 @@ void mouse_init(void) {
 
     mouse_wait(TRUE);
     outportb(PS2_CMD_PORT, 0x20);
-    if (!ps2_wait_output(FALSE)) {
-        kprint("[bae] timeout reading controller configuration\n");
-        mouse_wait(TRUE);
-        outportb(PS2_CMD_PORT, PS2_KEYBOARD_ENABLE);
-        return;
-    }
+    mouse_wait(FALSE);
     s = inportb(MOUSE_DATA_PORT) | 2;
     mouse_wait(TRUE);
     outportb(PS2_CMD_PORT, MOUSE_DATA_PORT);
@@ -388,7 +383,7 @@ void mouse_init(void) {
         kprint("[bae] mouse did not ack ID command\n");
     } else {
         uint8 mouse_id = mouse_read();
-        g_mouse_has_wheel = (mouse_id == 3);
+        g_mouse_has_wheel = (mouse_id == 3 || mouse_id == 4);
         kprint("[bae] mouse ID=%d, wheel=%s\n", (int)mouse_id, g_mouse_has_wheel ? "yes" : "no");
     }
 
