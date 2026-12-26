@@ -60,16 +60,16 @@ static void parse_color_decls(const char* decls, BOOL* has_color, uint32* color,
     char* p = find_color_prop(decls);
     if (p) {
         p += 6;
-        while (*p != '#' && !isalpha(*p) && *p != '\0') p++;
+        while (*p != '\0' && *p != '#' && *p != ';') p++;
         if (*p == '#') { *color = parse_hex_color(p); if (has_color) *has_color = TRUE; }
     }
 
     char* bg = strstr(decls, "background-color:");
-    int bg_len = 18;
+    int bg_len = 17;
     if (!bg) { bg = strstr(decls, "background:"); bg_len = 11; }
     if (bg) {
         char* q = bg + bg_len;
-        while (*q != '#' && !isalpha(*q) && *q != '\0' && *q != ';') q++;
+        while (*q != '\0' && *q != '#' && *q != ';') q++;
         if (*q == '#') { *bg_color = parse_hex_color(q); if (has_bg) *has_bg = TRUE; }
     }
 }
@@ -79,8 +79,7 @@ static void parse_style(const char* style, ParserState* state) {
     parse_color_decls(style, &has_color, &state->color, NULL, NULL);
 }
 
-static char* extract_attr(const char* tag, const char* attr)
-{
+static char* extract_attr(const char* tag, const char* attr) {
     char* p = strstr(tag, attr);
     if (!p) return NULL;
     p += strlen(attr);
@@ -539,7 +538,14 @@ void html_parse(const char* html, RenderList* list) {
                     char* inline_style = extract_attr(tp, "style");
                     if (inline_style) { parse_style(inline_style, &state); kfree(inline_style); }
                     if (strcmp(tname, "body") == 0) {
-                        bg_resolve(tname, tp, &list->has_page_bg, &list->page_bg_color);
+                        BOOL has_html_bg = FALSE, has_body_bg = FALSE;
+                        uint32 html_bg_col = 0, body_bg_col = 0;
+                        bg_resolve("html", "", &has_html_bg, &html_bg_col);
+                        bg_resolve(tname, tp, &has_body_bg, &body_bg_col);
+
+                        list->has_page_bg = has_body_bg || has_html_bg;
+                        if (has_body_bg) list->page_bg_color = body_bg_col;
+                        else if (has_html_bg) list->page_bg_color = html_bg_col;
                     }
                 } else if (style_stack_d > 0) {
                     style_stack_d--;

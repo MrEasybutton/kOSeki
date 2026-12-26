@@ -648,8 +648,59 @@ static void parse_url(const char* url, ParsedURL* out) {
     int i = 0;
     while (*p && *p != ':' && *p != '/' && i < 127) out->host[i++] = *p++;
     out->host[i] = '\0';
-    if (*p == ':') { p++; out->port = 0; while (*p >= '0' && *p <= '9') out->port = out->port * 10 + (*p++ - '0'); }
+    if (*p == ':') {
+        p++; out->port = 0;
+        while (*p >= '0' && *p <= '9') {
+            out->port = out->port * 10 + (*p++ - '0');
+        }
+    }
     if (*p == '/') { strncpy(out->path, p, 1023); out->path[1023] = '\0'; }
+}
+
+static void normalize_path(const char* path, char* out, int out_len) {
+    const char* suf = path;
+    while (*suf && *suf != '?' && *suf != '#') suf++;
+
+    int out_idx = 0;
+    BOOL trslash = suf > path && suf[-1] == '/';
+    if (out_len < 2) {
+        if (out_len > 0) out[0] = '\0';
+        return;
+    }
+    out[out_idx++] = '/';
+
+    const char* p = path;
+    while (p < suf) {
+        while (p < suf && *p == '/') p++;
+        if (p >= suf) break;
+
+        const char* start = p;
+        while (p < suf && *p != '/') p++;
+        int seg_len = (int)(p - start);
+        BOOL dot = seg_len == 1 && start[0] == '.';
+        BOOL parent = seg_len == 2 && start[0] == '.' && start[1] == '.';
+
+        if (parent) {
+            while (out_idx > 1 && out[out_idx - 1] != '/') out_idx--;
+            if (out_idx > 1) out_idx--;
+        } else if (!dot && seg_len > 0) {
+            if (out_idx > 1) {
+                if (out_idx + 1 >= out_len) break;
+                out[out_idx++] = '/';
+            }
+            if (out_idx + seg_len >= out_len) break;
+            memcpy(out + out_idx, start, seg_len);
+            out_idx += seg_len;
+        }
+
+        if ((dot || parent) && p == suf) trslash = TRUE;
+    }
+
+    if (trslash && out_idx > 1 && out[out_idx - 1] != '/' && out_idx + 1 < out_len) {
+        out[out_idx++] = '/';
+    }
+    while (*suf && out_idx + 1 < out_len) out[out_idx++] = *suf++;
+    out[out_idx] = '\0';
 }
 
 static void resolve_url(const char* base_url, const char* href, char* out, int out_len) {
@@ -683,7 +734,9 @@ static void resolve_url(const char* base_url, const char* href, char* out, int o
 
     // relative to root
     if (href[0]=='/') {
-        snprintf(out,out_len, "%s://%s%s", proto, base.host, href);
+        char path[1024];
+        normalize_path(href, path, sizeof(path));
+        snprintf(out,out_len, "%s://%s%s", proto, base.host, path);
         return;
     }
 
@@ -698,12 +751,10 @@ static void resolve_url(const char* base_url, const char* href, char* out, int o
     else
         strcpy(dir,"/");
 
-    snprintf(out,out_len,
-             "%s://%s%s%s",
-             proto,
-             base.host,
-             dir,
-             href);
+    char joined[1024], path[1024];
+    snprintf(joined, sizeof(joined), "%s%s", dir, href);
+    normalize_path(joined, path, sizeof(path));
+    snprintf(out,out_len, "%s://%s%s", proto, base.host, path);
 
     kprint(
         "resolve: %s + %s -> %s\n",
@@ -2290,8 +2341,17 @@ static void on_key_inp(Window* win, unsigned int c) {
         RenderElement* el = &t->render_list.elements[focused];
         if (el->type == ELEM_INPUT_TEXT) {
             if (c == '\n' || c == '\r') { resp_form(win, el->form_id); }
-            else if (c == '\b') { int len = strlen(el->field_value); if (len > 0) el->field_value[len - 1] = '\0'; }
-            else if (c >= 32 && c <= 126) { int len = strlen(el->field_value); if (len < (int)sizeof(el->field_value) - 1) { el->field_value[len] = c; el->field_value[len + 1] = '\0'; } }
+            else if (c == '\b') {
+                int len = strlen(el->field_value);
+                if (len > 0) el->field_value[len - 1] = '\0';
+            }
+            else if (c >= 32 && c <= 126) {
+                int len = strlen(el->field_value);
+                if (len < (int)sizeof(el->field_value) - 1) {
+                    el->field_value[len] = c;
+                    el->field_value[len + 1] = '\0';
+                }
+            }
             else if (c == '\t') {
                 for (int i = focused + 1; i < t->render_list.count; i++)
                     if (t->render_list.elements[i].type == ELEM_INPUT_TEXT) { t->render_list.focused_element = i; goto key_done; }
