@@ -3,30 +3,15 @@
 
 ## what the beep is this??
 
-#### kOSeki is a from-scratch monolithic operating system inspired and themed after my kamioshi [Koseki Bijou](https://www.youtube.com/@KosekiBijou)!
+### kOSeki is a from-scratch monolithic operating system inspired and themed after my kamioshi [Koseki Bijou](https://www.youtube.com/@KosekiBijou)!
+
+![kOSeki v3.0 desktop](images_readme/desktop.png)
 
 As a fanmade hobby project, the overarching goal of kOSeki is to become a stable, fun and experimental kernel for fellow tech enthusiast Pebbles to explore to their limbless heart's content.
 
 Thanks to the support and testimonials of the community as well as Biboo's acknowledgement on X, kOSeki has returned for v3! 
 
 This update is intended to address many of the issues present in v2 and subsequently revamp the system for good. 
-
-## version 3.0 (the beeg one)
-
-kOSeki v3.0 is my largest update thus far, and the first step in making this project fit for casual use (sounds crazy right?).
-
-![kOSeki v3.0 desktop](images_readme/desktop.png)
-
-As my naive self from a year ago stated: 
-> *While v2 is mostly to polish the current somewhat naive implementation, v3 (tentative) will have the long-postponed backend updates such as an actual filesystem, way less lag, etc.*
-
-In this update, kOSeki has acquired fully revamped graphics and robust backend upgrades such as a proper heap allocator, improved rendering pipeline, and more.
-In other words, pretty beepin massive glow-up. (am i speaking too chuuni?)
-
-As of v3.0.2, kOSeki is also able to run on actual hardware! Here's some photos of it booting on my Dell Latitude D630:
-
-![all ur devices are belong to biboo](images_readme/rockhard.png)
-![all ur devices are belong to biboo 2](images_readme/rockhard2.png)
 
 ## **features**
 
@@ -83,6 +68,22 @@ As of v3.0.2, kOSeki is also able to run on actual hardware! Here's some photos 
 - improved handling for hardware and dichotomous image loading (hypervisor, hardware vs QEMU)
 - more misc. system optimisations, fixes
 
+---
+
+## version 3.0 (the beeg one)
+
+kOSeki v3.0 is my largest update thus far, and the first step in making this project fit for casual use (sounds crazy right?).
+
+As my naive self from a year ago stated: 
+> *While v2 is mostly to polish the current somewhat naive implementation, v3 (tentative) will have the long-postponed backend updates such as an actual filesystem, way less lag, etc.*
+
+In this update, kOSeki has acquired fully revamped graphics and robust backend upgrades such as a proper heap allocator, improved rendering pipeline, and more.
+In other words, pretty beepin massive glow-up. (am i speaking too chuuni?)
+
+As of v3.0.2, kOSeki is also able to run on actual hardware! Here's some photos of it booting on my Dell Latitude D630:
+
+![all ur devices are belong to biboo](images_readme/rockhard.png)
+![all ur devices are belong to biboo 2](images_readme/rockhard2.png)
 
 ---
 
@@ -403,12 +404,6 @@ dsound: Reason: No sound driver is available for use, or the given GUID is not a
 This is normal and shouldn't affect the sound. If it does, do tell me.
 
 **VirtualBox**
-
-> NOTE: I am trying to fix a very stubborn issue where sound is crackly and distorted in VirtualBox. The problem is that this only occurs in VirtualBox, while kOSeki has perfectly fine sound in QEMU, so it's kinda difficult to debug. ofc I will also be working on an Intel HDA driver for greater compatibility on hardware (foreshadowing?).
-
-> Please consider not using CL Studio when running in Virtualbox (you can also disable sound output and use the system without audio). As a precaution, lower the sound when you're using Virtualbox for now.
-
-> UPDATE (v3.0.1): ok idk what happened, it may have been the heap allocator tail update, but the issue seems to be heavily mitigated? On heavier processes like DOOM, the audio still stutters sometimes, but playing audio files is alright now. The BloodRaven synths in CL Studio are still crackly, so I'll try to fix this asap
 
 To create a kOSeki virtual machine, go to Virtualbox and click 'New' to open the creation dialog. 
 
