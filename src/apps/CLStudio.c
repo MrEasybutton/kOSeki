@@ -361,16 +361,18 @@ static void icn_open(int x, int y, int size, uint32 color) {
     rect(x, y + 2, size / 2 - 2, 3, color);
 }
 
-static uint32 cls_note_color(const daw_state_t* state, int note_idx) {
+static uint32 note_col(const daw_state_t* state, int note_idx) {
     if (state->active_track != DRUM_TRACK_INDEX) return RGB(214, 6, 96);
-    if (note_idx < 6) return RGB(235, 105, 45);
-    if (note_idx >= 18 && note_idx < 24) return RGB(245, 190, 55);
-    if (note_idx == DAW_NOTES - 1) return RGB(110, 220, 220);
-    if (note_idx >= 30) return RGB(70, 155, 235);
-    return RGB(170, 85, 220);
+
+    if (note_idx < 6) return RGB(53, 223, 255);
+    if (note_idx >= 18 && note_idx < 24) return RGB(32, 191, 255);
+    if (note_idx == DAW_NOTES - 1) return RGB(7, 49, 111);
+    if (note_idx >= 30) return RGB(7, 86, 197);
+
+    return RGB(8, 112, 232);
 }
 
-static uint32 cls_note_bg_color(const daw_state_t* state, int note_idx, BOOL key_strip) {
+static uint32 note_bg_col(const daw_state_t* state, int note_idx, BOOL key_strip) {
     if (state->active_track != DRUM_TRACK_INDEX) {
         return key_strip
             ? ((note_idx % 12 == 1 || note_idx % 12 == 3 || note_idx % 12 == 6 ||
@@ -380,11 +382,12 @@ static uint32 cls_note_bg_color(const daw_state_t* state, int note_idx, BOOL key
                 note_idx % 12 == 8 || note_idx % 12 == 10)
                    ? RGB(25, 25, 30) : RGB(35, 35, 40));
     }
-    if (note_idx < 6) return key_strip ? RGB(245, 120, 55) : RGB(85, 35, 25);
-    if (note_idx >= 18 && note_idx < 24) return key_strip ? RGB(255, 205, 70) : RGB(90, 70, 20);
-    if (note_idx == DAW_NOTES - 1) return key_strip ? RGB(100, 235, 235) : RGB(28, 95, 100);
-    if (note_idx >= 30) return key_strip ? RGB(80, 180, 255) : RGB(25, 68, 120);
-    return key_strip ? RGB(195, 105, 245) : RGB(75, 35, 105);
+
+    if (note_idx < 6) return key_strip ? RGB(53, 223, 255) : RGB(12, 65, 100);
+    if (note_idx >= 18 && note_idx < 24) return key_strip ? RGB(32, 191, 255) : RGB(10, 53, 95);
+    if (note_idx == DAW_NOTES - 1) return key_strip ? RGB(7, 49, 111) : RGB(5, 20, 48);
+    if (note_idx >= 30) return key_strip ? RGB(7, 86, 197) : RGB(5, 30, 75);
+    return key_strip ? RGB(8, 112, 232) : RGB(6, 38, 82);
 }
 
 static int eval_preset_BR(yuri_params_t* br, BOOL ext_param) {
@@ -1306,7 +1309,7 @@ static void render_CLStudio(struct Window* win) {
         if (ny + state->note_height <= L.pr_y || ny >= L.pr_y + state->pr_h) continue;
         int noi = n % 12;
         BOOL is_black = (noi == 1 || noi == 3 || noi == 6 || noi == 8 || noi == 10);
-        rect(L.keys_x, ny, KEYS_WIDTH, state->note_height, cls_note_bg_color(state, n, TRUE));
+        rect(L.keys_x, ny, KEYS_WIDTH, state->note_height, note_bg_col(state, n, TRUE));
         rect(L.keys_x, ny, KEYS_WIDTH, 1, RGB(90, 90, 100));
         rect(L.keys_x + KEYS_WIDTH - 1, ny, 1, state->note_height, RGB(70, 70, 80));
 
@@ -1356,7 +1359,7 @@ static void render_CLStudio(struct Window* win) {
         int draw_w = nw - (draw_x - nx);
         if (draw_x + draw_w > L.pr_x + L.pr_w_vis) { draw_w = L.pr_x + L.pr_w_vis - draw_x; }
         if (draw_w > 0) {
-            uint32 note_color = cls_note_color(state, tr->notes[i].note_index);
+            uint32 note_color = note_col(state, tr->notes[i].note_index);
             rect(draw_x + 1, ny + 1, draw_w - 2, state->note_height - 2, note_color);
             if (nx + nw <= L.pr_x + L.pr_w_vis && nx + nw > L.pr_x) {
                 rect(nx + nw - 4, ny + 1, 3, state->note_height - 2, RGB(255, 220, 180));
