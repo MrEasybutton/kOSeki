@@ -26,14 +26,14 @@
 #define PLAYER_PROJ_COLOR_SECONDARY RGB(214, 4, 165)
 #define PLAYER_PROJ_COLOR_ACCENT RGB(220, 24, 24)
 
-#define ENEMY_PROJ_COLOR_PRIMARY RGB(12, 4, 20)
-#define ENEMY_PROJ_COLOR_SECONDARY RGB(40, 20, 60)
-#define ENEMY_PROJ_COLOR_ACCENT RGB(120, 80, 160)
+#define ENEMY_PROJ_COLOR_PRIMARY RGB(60, 24, 40)
+#define ENEMY_PROJ_COLOR_SECONDARY RGB(80, 60, 120)
+#define ENEMY_PROJ_COLOR_ACCENT RGB(180, 120, 200)
 
 #define CAM_H 0.55f
 #define MAX_ENEMIES 24
 #define MAX_PROJECTILES 48
-#define THISTHATUNLOCK 16
+#define THISTHATUNLOCK 20
 #define MELT_SLICE_WIDTH 4
 
 extern uint32 timer_ticks;
@@ -336,7 +336,7 @@ static inline int (*get_map(DoomGameState* game))[MAP_HEIGHT] {
     return (game->current_level == 1) ? stage2 : stage1;
 }
 
-static int map_position_is_open(int (*map)[MAP_HEIGHT], float x, float y) {
+static int is_coord_open(int (*map)[MAP_HEIGHT], float x, float y) {
     if (x < 0.0f || y < 0.0f || x >= MAP_WIDTH || y >= MAP_HEIGHT) return 0;
     return map[(int)x][(int)y] == 0;
 }
@@ -423,8 +423,8 @@ void update_enemies(DoomGameState* game, float dt) {
             move_x += cos_deg(angle) * jitter;
             move_y += sin_deg(angle) * jitter;
 
-            if (map_position_is_open(map, e->x + move_x, e->y)) e->x += move_x;
-            if (map_position_is_open(map, e->x, e->y + move_y)) e->y += move_y;
+            if (is_coord_open(map, e->x + move_x, e->y)) e->x += move_x;
+            if (is_coord_open(map, e->x, e->y + move_y)) e->y += move_y;
 
             e->move_timer = 2.0f + randf() * 1.0f;
         }
@@ -782,14 +782,12 @@ void input_handler(Window* win, DoomGameState* game) {
 
     int (*map)[MAP_HEIGHT] = get_map(game);
     if (dx != 0 &&
-        !move_blocked(map, game->player_x, game->player_y,
-                                game->player_x + dx, game->player_y)) {
+        !move_blocked(map, game->player_x, game->player_y, game->player_x + dx, game->player_y)) {
         game->player_x += dx;
         game->player_moving = 1;
     }
     if (dy != 0 &&
-        !move_blocked(map, game->player_x, game->player_y,
-                                game->player_x, game->player_y + dy)) {
+        !move_blocked(map, game->player_x, game->player_y, game->player_x, game->player_y + dy)) {
         game->player_y += dy;
         game->player_moving = 1;
     }
@@ -928,7 +926,7 @@ static void doomsplash(int cx, int cy, int cw, int ch, Bitmap* splash_texture) {
     
     if (splash_texture) {
         float scale = (cw * 0.6f / splash_texture->width < ch * 0.6f / splash_texture->height) ?
-                      cw * 0.6f / splash_texture->width : ch * 0.6f / splash_texture->height;
+                       cw * 0.6f / splash_texture->width : ch * 0.6f / splash_texture->height;
         
         int sw = (int)(splash_texture->width * scale);
         int sh = (int)(splash_texture->height * scale);
@@ -950,8 +948,7 @@ static void doomsplash(int cx, int cy, int cw, int ch, Bitmap* splash_texture) {
         }
     }
     
-    text("< PRESS [E] TO PLAY >", cx + (cw - 245) / 2, cy + 205, 
-         RGB(200, 200, 255), FONT_KALNIA, true);
+    text("< PRESS [E] TO PLAY >", cx + (cw - 245) / 2, cy + 205, RGB(200, 200, 255), FONT_KALNIA, true);
 }
 
 static void crosshair(int cx, int cy, int cw, int ch) {
