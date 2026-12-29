@@ -486,9 +486,7 @@ static int hit_diag(int (*map)[MAP_HEIGHT], float start_x, float start_y, float 
     return 0;
 }
 
-static int movement_blocked_by_map(int (*map)[MAP_HEIGHT],
-                                   float start_x, float start_y,
-                                   float end_x, float end_y) {
+static int move_blocked(int (*map)[MAP_HEIGHT], float start_x, float start_y, float end_x, float end_y) {
     int map_x = (int)end_x;
     int map_y = (int)end_y;
     if (map_x < 0 || map_x >= MAP_WIDTH || map_y < 0 || map_y >= MAP_HEIGHT) {
@@ -545,7 +543,7 @@ void update_projectiles(DoomGameState* game, float dt) {
         p->x += p->vx;
         p->y += p->vy;
 
-        if (movement_blocked_by_map(map, previous_x, previous_y, p->x, p->y)) {
+        if (move_blocked(map, previous_x, previous_y, p->x, p->y)) {
             p->active = 0;
             continue;
         }
@@ -762,40 +760,35 @@ void input_handler(Window* win, DoomGameState* game) {
     }
     if (!game->game_started) return;
 
-    BOOL key_w = kb_is_key_pressed(SCAN_CODE_KEY_W);
-    BOOL key_a = kb_is_key_pressed(SCAN_CODE_KEY_A);
-    BOOL key_s = kb_is_key_pressed(SCAN_CODE_KEY_S);
-    BOOL key_d = kb_is_key_pressed(SCAN_CODE_KEY_D);
-
     float dx = 0.0f, dy = 0.0f;
-    if (key_w) {
+    if (kb_is_key_pressed(SCAN_CODE_KEY_W) || kb_is_key_pressed(SCAN_CODE_KEY_UP)) {
         dx = cos_deg(game->player_a) * 0.06f;
         dy = sin_deg(game->player_a) * 0.06f;
     }
-    if (key_s) {
+    if (kb_is_key_pressed(SCAN_CODE_KEY_S) || kb_is_key_pressed(SCAN_CODE_KEY_DOWN)) {
         dx = -cos_deg(game->player_a) * 0.06f;
         dy = -sin_deg(game->player_a) * 0.06f;
     }
 
-    if (key_a) {
+    if (kb_is_key_pressed(SCAN_CODE_KEY_A) || kb_is_key_pressed(SCAN_CODE_KEY_LEFT)) {
         game->player_a -= 2.8f;
         if (game->player_a < 0) game->player_a += 360;
     }
     
-    if (key_d) {
+    if (kb_is_key_pressed(SCAN_CODE_KEY_D) || kb_is_key_pressed(SCAN_CODE_KEY_RIGHT)) {
         game->player_a += 2.8f;
         if (game->player_a > 360) game->player_a -= 360;
     }
 
     int (*map)[MAP_HEIGHT] = get_map(game);
     if (dx != 0 &&
-        !movement_blocked_by_map(map, game->player_x, game->player_y,
+        !move_blocked(map, game->player_x, game->player_y,
                                 game->player_x + dx, game->player_y)) {
         game->player_x += dx;
         game->player_moving = 1;
     }
     if (dy != 0 &&
-        !movement_blocked_by_map(map, game->player_x, game->player_y,
+        !move_blocked(map, game->player_x, game->player_y,
                                 game->player_x, game->player_y + dy)) {
         game->player_y += dy;
         game->player_moving = 1;
