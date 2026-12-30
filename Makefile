@@ -245,8 +245,8 @@ $(OBJ)/fonts/%.o : $(SRC)/fonts/%.c | $(OBJ)/fonts
 	@printf "\n"
 
 $(APPS_OBJ)/Baetracer.o: CC_FLAGS += -O2
-$(GRAPHICS_OBJ)/graphics.o: CC_FLAGS += -O2
-$(GRAPHICS_OBJ)/bmp.o: CC_FLAGS += -O2
+$(GRAPHIC_OBJ)/graphics.o: CC_FLAGS += -O2
+$(GRAPHIC_OBJ)/bmp.o: CC_FLAGS += -O2
 $(BEEBS_OBJ)/biboo67.o: CC_FLAGS += -O2
 $(APPS_OBJ)/DOOM.o: CC_FLAGS += -O2
 $(AUDIO_OBJ)/synth.o: CC_FLAGS += -O2
