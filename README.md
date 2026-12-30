@@ -386,11 +386,35 @@ You can download the release package at the Releases section, which will provide
 
 You will also need a virtualisation software. I have tested Virtualbox and QEMU, which are probably the most straightforward ones to get started on.
 
-**[QEMU](https://www.qemu.org/)**
+### **VirtualBox**
+
+To create a kOSeki virtual machine, go to Virtualbox and click 'New' to open the creation dialog. 
+
+Type a name and provide the ISO Image (kOSeki.iso). It is located within the kOSeki package's `build` folder. Choose the folder for your target architecture (I recommend `x86_64`) and select the `kOSeki.iso` within.
+
+ The type and version should switch to Other automatically. 
+
+Under the Hard Disk option, select 'Use an Existing Virtual Hard Disk File' and provide the VDI image (fat32.vdi).
+
+> ^ **PLEASE DO NOT FORGET THE STEP ABOVE!!** ^<br>
+> kOSeki system assets are within this disk image, so they are needed to show the icons, images and save your files and config! <br>
+> Of course I have fallbacks for the mouse and apps will run if they don't strictly need the assets, but it'll end up looking like a Pebble without its jem...
+
+You can press 'Finish' to complete the VM creation. 
+
+To enable net-based services (Reaper Browser, Shoebox Games), you will need to configure the network adapter. Click 'Settings' and go to the 'Network' tab. In Adapter 1, enable the Network Adapter and select the 'Intel PRO/1000 MT Desktop (82540EM)' adapter type. Lastly, press 'OK' to save the changes.
+
+> NOTE: You may also want to reconfigure your VirtualBox Host Key so that it does not conflict with kOSeki's CTRL-involved shortcuts. I'm using Shift+CTRL.
+
+kOSeki is now ready to run! Press 'Start' to activate the VM. 
+
+### **[QEMU](https://www.qemu.org/)**
 
 QEMU is what's commonly known as the more forgiving virtualisation software, so that's where I test kOSeki during development. However, it should hold up even if you're just testing kOSeki out.
 
-The release package contains the kOSeki Agent 4'7 batch script which will walk you through the steps. Just enter the path to the QEMU executable you have installed and choose if you want to use hardware acceleration (WHPX). Ensure that the ISO and IMG are in the same folder as the batch script (they should all be in the package anyway). 
+The release package contains the kOSeki Agent 4'7 batch script which will walk you through the steps. Just enter the path to the QEMU executable you have installed and choose if you want to use hardware acceleration (WHPX). 
+
+The ISO and BIN for both i386 and x86_64 ports are in the build folder already, I hardcoded their relative paths in the batch file so you can simply run the bat file and answer the questions.
 
 ![Agent 4'7](images_readme/agent47.png)
 
@@ -403,19 +427,7 @@ dsound: Reason: No sound driver is available for use, or the given GUID is not a
 
 This is normal and shouldn't affect the sound. If it does, do tell me.
 
-**VirtualBox**
-
-To create a kOSeki virtual machine, go to Virtualbox and click 'New' to open the creation dialog. 
-
-Type a name and provide the ISO Image (kOSeki.iso). The type and version should switch to Other automatically. Under the Hard Disk option, select 'Use an Existing Virtual Hard Disk File' and provide the VDI image (fat32.vdi).
-
-You can press 'Finish' to complete the VM creation. 
-
-To enable net-based services (Reaper Browser, Shoebox Games), you will need to configure the network adapter. Click 'Settings' and go to the 'Network' tab. In Adapter 1, enable the Network Adapter and select the 'Intel PRO/1000 MT Desktop (82540EM)' adapter type. Lastly, press 'OK' to save the changes.
-
-> NOTE: You may also want to reconfigure your VirtualBox Host Key so that it does not conflict with kOSeki's CTRL-involved shortcuts. I'm using Shift+CTRL.
-
-kOSeki is now ready to run! Press 'Start' to activate the VM. 
+### running kOSeki
 
 You will first see the GRUB boot menu (shown below). You can simply press Enter to continue.
 
