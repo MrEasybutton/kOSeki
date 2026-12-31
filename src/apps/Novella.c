@@ -135,6 +135,32 @@ static void nov_set_asset_root(NovellaData* app_data, const char* file_path) {
     app_data->asset_root[dir_length] = '\0';
 }
 
+static int log_row_chars(const PON_Comp* log, const FontInfo* font) {
+    int chars = font->width > 0 ? (log->width - 16 - 12) / font->width : 40;
+    if (chars < 1) chars = 1;
+    if (chars > 255) chars = 255;
+    return chars;
+}
+
+static const char* log_next_row(const char* s, int max_chars) {
+    for (int i = 0; *s && *s != '\n' && i < max_chars; i++) s++;
+    if (*s == '\n') s++;
+    return s;
+}
+
+static int log_max_scroll(const NovellaData* app_data) {
+    const FontInfo* font = get_font_info(FONT);
+    if (!font || !app_data->log) return 0;
+
+    int max_chars = log_row_chars(app_data->log, font);
+    int visible = (app_data->log->height - 24) / font->height;
+    if (visible < 1) visible = 1;
+
+    int rows = 0;
+    for (const char* s = app_data->run_output; *s; s = log_next_row(s, max_chars)) rows++;
+    return rows > visible ? rows - visible : 0;
+}
+
 static void append_output_log(NovellaData* app_data, const char* text) {
     if (!app_data || !text) return;
 
@@ -157,24 +183,7 @@ static void append_output_log(NovellaData* app_data, const char* text) {
     app_data->run_output_len += len;
     app_data->run_output[app_data->run_output_len] = '\0';
 
-    if (!app_data->log_user_scrolled) {
-        int total_lines = 0;
-        const char* tmp = app_data->run_output;
-        if (*tmp) total_lines = 1;
-        while (*tmp) {
-            if (*tmp == '\n') total_lines++;
-            tmp++;
-        }
-
-        const FontInfo* font_info = get_font_info(FONT);
-        if (font_info && app_data->log) {
-            int max_visible_lines = (app_data->log->height - 24) / font_info->height;
-            if (max_visible_lines < 1) max_visible_lines = 1;
-            int max_scroll = total_lines - max_visible_lines;
-            if (max_scroll < 0) max_scroll = 0;
-            app_data->log_scroll_ofs = max_scroll;
-        }
-    }
+    if (!app_data->log_user_scrolled) app_data->log_scroll_ofs = log_max_scroll(app_data);
 }
 
 static NovellaData* g_nov_active_dbg = NULL;
@@ -1081,23 +1090,7 @@ static void nov_m_move(Window* win, int x, int y) {
     if (app_data->is_log_dragging) {
         int dy = y - app_data->log_drag_start_y;
         int travel = app_data->log_bar_height - app_data->log_thumb_height;
-
-        const FontInfo* font_info = get_font_info(FONT);
-        if (!font_info) return;
-        int line_height = font_info->height;
-        int max_visible_lines = (app_data->log->height - 24) / line_height;
-        if (max_visible_lines < 1) max_visible_lines = 1;
-
-        int total_lines = 0;
-        const char* tmp = app_data->run_output;
-        if (*tmp) total_lines = 1;
-        while (*tmp) {
-            if (*tmp == '\n') total_lines++;
-            tmp++;
-        }
-
-        int max_scroll = total_lines - max_visible_lines;
-        if (max_scroll < 0) max_scroll = 0;
+        int max_scroll = log_max_scroll(app_data);
 
         if (travel > 0) {
             int offset_delta = (dy * max_scroll) / travel;
@@ -1409,20 +1402,10 @@ static void draw_log(PON_Comp* comp, int ax, int ay) {
     int max_visible_lines = (comp->height - 24) / line_height;
     if (max_visible_lines < 1) max_visible_lines = 1;
 
-    int avail_px = comp->width - 16 - 12;
-    int max_chars = (font_info->width > 0) ? (avail_px / font_info->width) : 40;
-    if (max_chars < 1) max_chars = 1;
+    int max_chars = log_row_chars(comp, font_info);
 
     int sum_txtlns = 0;
-    const char* tmp = app_data->run_output;
-    while (*tmp) {
-        int ln = 0;
-        const char* s = tmp;
-        while (*s && *s != '\n') { ln++; s++; }
-        if (ln == 0) sum_txtlns += 1;
-        else sum_txtlns += (ln + max_chars - 1) / max_chars;
-        if (*s == '\n') tmp = s + 1; else tmp = s;
-    }
+    for (const char* s = app_data->run_output; *s; s = log_next_row(s, max_chars)) sum_txtlns++;
 
     int max_scroll = sum_txtlns - max_visible_lines;
     if (max_scroll < 0) max_scroll = 0;
@@ -1430,26 +1413,19 @@ static void draw_log(PON_Comp* comp, int ax, int ay) {
     if (app_data->log_scroll_ofs < 0) app_data->log_scroll_ofs = 0;
 
     const char* cursor = app_data->run_output;
-    int vis = 0;
-    while (*cursor && vis < app_data->log_scroll_ofs) {
-        int ln = 0;
-        const char* s = cursor;
-        while (*s && *s != '\n') { ln++; s++; }
-        int wraps = (ln == 0) ? 1 : ((ln + max_chars - 1) / max_chars);
-        vis += wraps;
-        if (*s == '\n') cursor = s + 1; else cursor = s;
+    for (int row = 0; *cursor && row < app_data->log_scroll_ofs; row++) {
+        cursor = log_next_row(cursor, max_chars);
     }
 
     int drawn = 0;
     while (*cursor && drawn < max_visible_lines) {
         char buf[256];
         int i = 0;
-        while (*cursor && *cursor != '\n' && i < max_chars && i < (int)sizeof(buf)-1) buf[i++] = *cursor++;
+        while (*cursor && *cursor != '\n' && i < max_chars) buf[i++] = *cursor++;
         buf[i] = '\0';
         text(buf, ax + 6, row_y, RGB(245, 120, 205), FONT, FALSE);
         row_y += line_height;
         drawn++;
-        if (*cursor && *cursor != '\n') continue;
         if (*cursor == '\n') cursor++;
     }
 
@@ -1493,22 +1469,7 @@ static void handle_scroll(Window* win, int scroll_delta) {
     }
 
     if (app_data->baudol_mode && app_data->is_log_hovered && app_data->log) {
-        const FontInfo* font_info = get_font_info(FONT);
-        if (!font_info) return;
-        int line_height = font_info->height;
-        int max_visible_lines = (app_data->log->height - 24) / line_height;
-        if (max_visible_lines < 1) max_visible_lines = 1;
-
-        int total_lines = 0;
-        const char* tmp = app_data->run_output;
-        if (*tmp) total_lines = 1;
-        while (*tmp) {
-            if (*tmp == '\n') total_lines++;
-            tmp++;
-        }
-
-        int max_scroll = total_lines - max_visible_lines;
-        if (max_scroll < 0) max_scroll = 0;
+        int max_scroll = log_max_scroll(app_data);
 
         app_data->log_scroll_ofs += scroll_delta;
         if (app_data->log_scroll_ofs > max_scroll) app_data->log_scroll_ofs = max_scroll;

@@ -125,6 +125,7 @@ typedef struct {
     int prev_land_y;
     BOOL has_prev_land;
     uint32 last_phys_tick;
+    BOOL resting;
 } PebbleState;
 
 typedef struct {
@@ -279,12 +280,24 @@ static BOOL is_win_sinking(const BeebsState* state) {
     return FALSE;
 }
 
+static BOOL pebl_flying(const PebbleState* pebl) {
+    return pebl->active && (!pebl->thrust_done || !pebl->resting || pebl->vel_x != 0 || fabs(pebl->angular_vel) > 0.001f);
+}
+
 BOOL beebs_allow_redraw(void) {
     BeebsState* state = g_beebs_state;
     return state && (state->dragging || state->is_playing || state->is_walking ||
                      state->airborne || state->gliding || state->bat.pending || state->bat.playing ||
-                     state->pebble.active || state->woah.was_falling ||
+                     pebl_flying(&state->pebble) || state->woah.was_falling ||
                      is_win_sinking(state));
+}
+
+BOOL beebs_frame_hungy(void) {
+    BeebsState* state = g_beebs_state;
+    if (!state || state->frame_counts <= 0) return FALSE;
+    return beebs_allow_redraw() ||
+           (!state->follow_cursor && timer_ticks >= state->wander_next_tick) ||
+           timer_ticks - state->prev_tick >= BRAIN_TICKS;
 }
 
 BOOL beebs_allow_partial(void) {
@@ -673,7 +686,6 @@ static void try_win_top(BeebsState* state, int frame_w, int frame_h, int prev_y)
         state->vel_y = 0.0f;
         state->airborne = FALSE;
         state->jump_active = FALSE;
-        is_bg_dirty(TRUE);
     }
 }
 
@@ -684,16 +696,13 @@ static void update_pos(BeebsState* state, int frame_w, int frame_h) {
     int screen_h = vbe_get_height();
 
     if (!state->dragging) {
+        int prev_x = state->pos_x;
         int prev_y = state->pos_y;
+        BOOL was_airborne = state->airborne;
 
         state->vel_y += GRAVITY;
         state->pos_x += state->vel_x;
         state->pos_y += (int)state->vel_y;
-
-        if (state->vel_x != 0 || state->vel_y != 0) {
-            if (beebs_allow_partial()) gui_sprite_dirty();
-            else is_bg_dirty(TRUE);
-        }
 
         try_win_top(state, frame_w, frame_h, prev_y);
         if (state->jump_active && state->airborne &&
@@ -733,6 +742,11 @@ static void update_pos(BeebsState* state, int frame_w, int frame_h) {
             if (!state->airborne && state->vel_x == 0) state->gliding = FALSE;
         }
         if (!state->airborne) state->jump_active = FALSE;
+        if (was_airborne || state->airborne || state->vel_x != 0 || 
+            state->pos_x != prev_x || state->pos_y != prev_y) {
+            if (beebs_allow_partial()) gui_sprite_dirty();
+            else is_bg_dirty(TRUE);
+        }
     }
 }
 
@@ -1505,6 +1519,7 @@ static void pebl_bounce(PebbleState* pebl, int new_y) {
         pebl->vel_y = -pebl->vel_y * PEBBLE_BOUNCE_DAMPEN;
         pebl->bounce_count++;
     } else {
+        if (pebl->vel_y > 0) pebl->resting = TRUE;
         pebl->vel_y = 0.0f;
     }
 }
@@ -1724,6 +1739,7 @@ void spawn_the_child(void) {
             bat->current = 0;
             bat->prev_tick = now;
             pebl->thrust_done = FALSE;
+            pebl->resting = FALSE;
             pebl->bounce_count = 0;
             pebl->has_last_land = FALSE;
             pebl->has_prev_land = FALSE;
@@ -1820,10 +1836,12 @@ void spawn_the_child(void) {
             uint32 elapsed = now - pebl->last_phys_tick;
             if (elapsed > 0) {
                 if (elapsed > 8) elapsed = 8;
+                if (pebl->resting) elapsed = 1;
                 pebl->last_phys_tick = now;
 
                 for (uint32 step = 0; step < elapsed; step++) {
                     int prev_y = pebl->y;
+                    pebl->resting = FALSE;
 
                     pebl->vel_y += GRAVITY;
                     pebl->x += pebl->vel_x;
@@ -1852,7 +1870,7 @@ void spawn_the_child(void) {
             }
         }
 
-        is_bg_dirty(TRUE);
+        if (pebl_flying(pebl)) is_bg_dirty(TRUE);
     }
 
     BOOL falling = !state->dragging && state->airborne && state->vel_y > 0;

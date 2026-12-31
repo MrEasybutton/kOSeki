@@ -62,7 +62,6 @@ typedef struct Window {
     int split_count;
     int split_ofs[MAX_DIVIDERS];
     int dragging_div_idx;
-    int split_anim_last_ofs;
 
     BOOL guide_open;
     int guide_scroll;

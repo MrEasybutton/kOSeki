@@ -807,7 +807,7 @@ static void on_update(Window *win) {
         g->join_failed = TRUE;
         net_mqtt_disconnect();
         g->mqtt_state = MQ_OFF;
-        if (win->active) is_dirty(TRUE);
+        is_dirty(TRUE);
     }
 
     if (g->screen != SCREEN_GAME) return;
@@ -847,7 +847,7 @@ static void on_update(Window *win) {
             g->num_players++;
         }
     }
-    if (win->active) is_dirty(TRUE);
+    is_dirty(TRUE);
 }
 
 static void on_key_inp(Window *win, unsigned int key) {

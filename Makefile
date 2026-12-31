@@ -24,7 +24,7 @@ LWIP_OBJ = $(OBJ)/lwip
 KRNL_OBJ = $(OBJ)/kernel
 MEM_OBJ = $(KRNL_OBJ)/mem
 PROC_OBJ = $(KRNL_OBJ)/proc
-GRAPHIC_OBJ = $(OBJ)/graphics
+GRAPHICS_OBJ = $(OBJ)/graphics
 DRIVER_OBJ = $(OBJ)/driver
 AUDIO_OBJ = $(OBJ)/audio
 FS_OBJ = $(KRNL_OBJ)/fs
@@ -151,11 +151,11 @@ OBJECTS=$(ASM_OBJ)/boot.o $(ASM_OBJ)/tables.o $(ASM_OBJ)/interrupts.o $(BIOS32_O
 		$(DRIVER_OBJ)/8259_pic.o \
         $(DRIVER_OBJ)/keyboard.o $(DRIVER_OBJ)/bae.o $(PROC_OBJ)/cmdtree.o $(PROC_OBJ)/grem.o $(PROC_OBJ)/registry.o \
     	$(KRNL_OBJ)/kernel.o \
-        $(GRAPHIC_OBJ)/graphics.o \
+        $(GRAPHICS_OBJ)/graphics.o \
 		$(OBJ)/fonts/fuzzy.o $(OBJ)/fonts/kalnia.o $(OBJ)/fonts/fonts.o \
         $(DRIVER_OBJ)/ide.o $(MEM_OBJ)/kheap.o $(MEM_OBJ)/pmm.o \
-        $(GRAPHIC_OBJ)/vesa.o $(FS_OBJ)/fat32.o $(GRAPHIC_OBJ)/bmp.o $(UTILS_OBJ)/libgcc.o \
-        $(GRAPHIC_OBJ)/gui.o $(GRAPHIC_OBJ)/pon.o $(PROC_OBJ)/cmos.o $(UTILS_OBJ)/serial.o \
+        $(GRAPHICS_OBJ)/vesa.o $(FS_OBJ)/fat32.o $(GRAPHICS_OBJ)/bmp.o $(UTILS_OBJ)/libgcc.o \
+        $(GRAPHICS_OBJ)/gui.o $(GRAPHICS_OBJ)/pon.o $(PROC_OBJ)/cmos.o $(UTILS_OBJ)/serial.o \
 		$(KRNL_OBJ)/pci.o \
 		$(DRIVER_OBJ)/e1000.o \
 		$(NET_OBJ)/net.o \
@@ -245,8 +245,11 @@ $(OBJ)/fonts/%.o : $(SRC)/fonts/%.c | $(OBJ)/fonts
 	@printf "\n"
 
 $(APPS_OBJ)/Baetracer.o: CC_FLAGS += -O2
-$(GRAPHIC_OBJ)/graphics.o: CC_FLAGS += -O2
-$(GRAPHIC_OBJ)/bmp.o: CC_FLAGS += -O2
+$(GRAPHICS_OBJ)/graphics.o: CC_FLAGS += -O2
+$(GRAPHICS_OBJ)/gui.o: CC_FLAGS += -O2
+$(GRAPHICS_OBJ)/bmp.o: CC_FLAGS += -O2
+$(GRAPHICS_OBJ)/vesa.o: CC_FLAGS += -O2
+$(UTILS_OBJ)/string.o: CC_FLAGS += -O2
 $(BEEBS_OBJ)/biboo67.o: CC_FLAGS += -O2
 $(APPS_OBJ)/DOOM.o: CC_FLAGS += -O2
 $(AUDIO_OBJ)/synth.o: CC_FLAGS += -O2

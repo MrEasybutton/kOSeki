@@ -117,10 +117,18 @@ void kprint(const char *fmt, ...) {
             while (*++fmt >= '0' && *fmt <= '9')
                 width = width * 10 + (*fmt - '0');
 
+        int prec = -1;
+        if (fmt[0] == '.' && fmt[1] == '*') {
+            prec = va_arg(ap, int);
+            fmt += 2;
+        }
+
         switch (*fmt) {
         case 's': {
             const char *s = va_arg(ap, const char *);
-            serial_puts(s ? s : "(null)");
+            if (!s) s = "(null)";
+            for (int i = 0; (prec < 0 || i < prec) && s[i]; i++)
+                serial_putc(s[i]);
             break;
         }
 

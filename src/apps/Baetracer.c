@@ -1203,8 +1203,7 @@ static void render_baetracer(Window *win) {
         }
     }
     render_rows(s);
-
-    if ((!s->voxel_mode && s->dice && !s->dice->at_rest) || s->voxel_mode || s->next_row != 0 || moving(s)) is_dirty(TRUE);
+    is_dirty(TRUE);
 
     static int x_map[1024], x_map_cw = 0;
     int draw_w = cw < 1024 ? cw : 1024;

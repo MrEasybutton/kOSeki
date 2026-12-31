@@ -339,13 +339,14 @@ static Stmt *expression_statement() {
     return stmt;
 }
 
+static Stmt *next_decl(void);
+
 static Stmt *block_statement() {
     Stmt **stmts = NULL;
     int count = 0;
     while (!check(TOKEN_RBRACE) && !check(TOKEN_EOF)) {
       stmts = (Stmt **)krealloc(stmts, sizeof(Stmt *) * (count + 1));
-      stmts[count++] = DECL();
-      if (parser.panic_mode) sync();
+      stmts[count++] = next_decl();
     }
     consume(TOKEN_RBRACE, "expected '}' after block.");
     Stmt *stmt = new_stmt(STMT_BLOCK);
@@ -391,8 +392,7 @@ static Stmt *for_statement() {
     int count = 0;
     while (!check(TOKEN_RING) && !check(TOKEN_EOF)) {
       stmts = (Stmt **)krealloc(stmts, sizeof(Stmt *) * (count + 1));
-      stmts[count++] = DECL();
-      if (parser.panic_mode) sync();
+      stmts[count++] = next_decl();
     }
     consume(TOKEN_RING, "expected 'RING' after loop body.");
     
@@ -470,8 +470,7 @@ static Stmt *function_declaration() {
     int body_count = 0;
     while (!check(TOKEN_RBRACE) && !check(TOKEN_EOF)) {
       body = (Stmt **)krealloc(body, sizeof(Stmt *) * (body_count + 1));
-      body[body_count++] = DECL();
-      if (parser.panic_mode) sync();
+      body[body_count++] = next_decl();
     }
     consume(TOKEN_RBRACE, "expected '}' after function body.");
     
@@ -551,6 +550,15 @@ static void sync() {
     }
 }
 
+// PROCEED (dont stop sync)
+static Stmt *next_decl(void) {
+    const char *start = parser.current.start;
+    Stmt *stmt = DECL();
+    if (parser.panic_mode) sync();
+    if (parser.current.start == start && !check(TOKEN_EOF)) advance();
+    return stmt;
+}
+
 Stmt **parse(const char *source, int *count) {
     scanner_init(source);
     parser.had_error = false;
@@ -588,8 +596,7 @@ Stmt **parse(const char *source, int *count) {
           return NULL;
       }
       stmts = (Stmt **)krealloc(stmts, sizeof(Stmt *) * ((*count) + 1));
-      stmts[(*count)++] = DECL();
-      if (parser.panic_mode) sync();
+      stmts[(*count)++] = next_decl();
     }
 
     if (parser.had_error) {

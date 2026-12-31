@@ -98,8 +98,8 @@ Preferences allow you to customise your kOSeki system to your liking by changing
 
 You can also view your system specs and RAM/disk usage.
 
-![kOSeki v3.0 desktop](images_readme/prefs.png)
-![kOSeki v3.0 desktop](images_readme/prefs_twin.png)
+![prefs1](images_readme/prefs.png)
+![prefs2](images_readme/prefs_twin.png)
 
 
 ### **Pebbleshell**
@@ -112,6 +112,8 @@ Like typical operating systems, kOSeki has a dedicated rock hard command shell f
 * `help` - view all commands
 * `beep` - echo text to Pebbleshell
 * `ls` - list root directory
+* `grem` - search the filesystem for a phrase (grep-style)! use `-cc` for case-sensitive
+* `expr` - evaluate arithmetic operation between two numbers
 * `geowfetch` - see system and device info
 * `johncat` - read a file
 * `rock` - create a file
@@ -124,10 +126,19 @@ Like typical operating systems, kOSeki has a dedicated rock hard command shell f
 * `clear` - clear Pebbleshell text
 * `karaoke` - play an audio file
 * `synth` - play a synth
-* `br` - play with the BloodRaven opera synth
+* `yuri` - play with the BloodRaven opera synth
+* `oyasumi` - display ita-bag
+* `eepy` - reboot
+* `bweh` - shutdown
+* `surf` - fetch webpage content
 * `{app name}` - launch an app by typing its name
 
 The `geowfetch` command works just like neofetch/fastfetch and will display actual RAM, disk and CPU info, with a cute ASCII Pebble on the side :D
+
+`expr` calculates expressions with common operators! Currently supporting `-|+|*|/|^|rokunana`.<br>
+`rokunana` just does dot product with `[6,7]`.
+
+`eepy` and `bweh` from pbsh do a countdown before executing the power-down. <br>If you wanna restart or shutdown instantly, you can also use the shortcuts `CTRL+ALT+R` and `CTRL+ALT+Q` respectively~!
 
 ![whatdowedowithabrainrottedbiboo](images_readme/geowfetch.png)
 

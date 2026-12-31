@@ -117,6 +117,7 @@ unsigned char kb_get_scancode();
 unsigned char kb_getchar_nb();
 unsigned char kb_get_scancode_nb();
 BOOL kb_is_key_pressed(unsigned char scancode);
+uint32 kb_event_count(void);
 
 extern char g_scan_code_chars[128];
 

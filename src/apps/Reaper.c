@@ -335,8 +335,8 @@ static void image(RenderElement* el, int x, int y, int r_margin, int view_y, int
             el->current_frame = (el->current_frame + 1) % el->frame_count;
             el->pixels = el->frames[el->current_frame];
             el->last_frame_ticks = now;
-            is_dirty(TRUE);
         }
+        is_dirty(TRUE);
     }
 
     int sw = vbe_get_width(), sh = vbe_get_height();

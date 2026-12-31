@@ -786,12 +786,21 @@ static BOOL _draw_winframe(Window* win) {
     rect(win->x + 1, win->y + 1, safe_w - 2, safe_h - 2, RGB(140, 100, 180));
 
     int title_y = win->y + WIN_BORDER;
+    int title_w = safe_w - (2 * WIN_BORDER);
+    int title_mid = TITLEBAR_H / 2;
     rect_grad(win->x + WIN_BORDER, title_y,
-              safe_w - (2 * WIN_BORDER), TITLEBAR_H,
+              title_w, TITLEBAR_H,
               RGB(win->avg_r, win->avg_g, win->avg_b),
               RGB(win->avg_r * 7 / 10, win->avg_g * 7 / 10, win->avg_b * 7 / 10));
+    rect_grad(win->x + WIN_BORDER, title_y + title_mid,
+              title_w, TITLEBAR_H - title_mid,
+              RGB(win->avg_r * 3 / 4, win->avg_g * 3 / 4, win->avg_b * 3 / 4),
+              RGB(win->avg_r * 13 / 20, win->avg_g * 13 / 20, win->avg_b * 13 / 20));
+    rect_grad(win->x + WIN_BORDER, title_y,
+              title_w, title_mid,
+              RGBA(255, 255, 255, 48), RGBA(255, 255, 255, 8));
 
-    int highlight_width = safe_w - (2 * WIN_BORDER);
+    int highlight_width = title_w;
     if (highlight_width > 0) {
         for (int i = 0; i < 2; i++) {
             uint32 highlight = RGBA(255, 255, 255, 50 - (i * 20));
@@ -1295,10 +1304,7 @@ void draw_all_win() {
             int k = _get_split_ofs(win, content_w, content_h, nx, ny, offsets);
             int pane_count = k + 1;
 
-            if (!win->split_anim_active) {
-                win->split_anim_ticks = timer_ticks;
-                win->split_anim_last_ofs = 0x7fffffff; //redraw the first frame
-            }
+            if (!win->split_anim_active) win->split_anim_ticks = timer_ticks;
             win->split_anim_active = TRUE;
             win->split_is_active = TRUE;
 
@@ -1306,10 +1312,7 @@ void draw_all_win() {
             int phase_deg = (int)((elapsed * 360) / SPLIT_FREQ) % 360;
             int bob = (SPLIT_AMP * _sinx1000(phase_deg)) / 1000;
 
-            if (bob != win->split_anim_last_ofs) {
-                win->split_anim_last_ofs = bob;
-                is_dirty(TRUE); //endless
-            }
+            is_dirty(TRUE); //endless
 
             int pane_offset[MAX_PANES];
             for (int p = 0; p < pane_count; p++) {
@@ -2824,6 +2827,22 @@ void redraw_all() {
         }
     }
 
+    //keep thos ahead of frame limit
+    static BOOL input_pending = FALSE;
+    static uint32 last_key_events = 0;
+    static int last_buttons = 0;
+    static int latch_x = -1, lacth_y = -1;
+    int buttons = (g_status.left_button ? 1 : 0) | (g_status.right_button || g_r_clicked ? 2 : 0);
+    uint32 key_events = kb_event_count();
+    if (buttons || buttons != last_buttons || key_events != last_key_events ||
+        g_mouse_x_pos != latch_x || g_mouse_y_pos != lacth_y) {
+        input_pending = TRUE;
+    }
+    last_buttons = buttons;
+    last_key_events = key_events;
+    latch_x = g_mouse_x_pos;
+    lacth_y = g_mouse_y_pos;
+
     uint32 target_fps = active ? (g_ita_is_edit && g_edit_frame_valid ? 60 : (g_frame_valid ? 30 : 5)) : BRAIN_TICKS;
     uint32 ticks_per_frame = g_timer_hz / target_fps;
     if (ticks_per_frame == 0) ticks_per_frame = 1;
@@ -2831,11 +2850,20 @@ void redraw_all() {
 
     BOOL mouse_moved = (g_mouse_x_pos != last_gui_mouse_x || g_mouse_y_pos != last_gui_mouse_y);
     uint32 refresh_hz = g_refresh_hz;
-    uint32 refresh_interval = refresh_hz;
-    if (gui_needs_animated_refresh()) {
-        refresh_interval = (refresh_hz + 19) / 20;
-        if (refresh_interval == 0) refresh_interval = 1;
+    // idle
+    uint32 refresh_interval = (refresh_hz + 3) / 4;
+    if (gui_needs_animated_refresh()) refresh_interval = (refresh_hz + 19) / 20;
+    if (refresh_interval == 0) refresh_interval = 1;
+
+    if (!active) {
+        if (input_pending) is_dirty(TRUE);
+        else if (beebs_frame_hungy()) {
+            if (gui_beebs_allow_partial()) gui_sprite_dirty();
+            else is_dirty(TRUE);
+        }
     }
+    input_pending = FALSE;
+
     BOOL kronii_refresh = (timer_ticks - last_tick >= refresh_interval);
     if (kronii_refresh) {
         last_tick = timer_ticks;
@@ -3373,6 +3401,7 @@ static void notif() {
         is_bg_dirty(TRUE);
         return;
     }
+    is_dirty(TRUE);
 
     int screen_w = vbe_get_width();
     int screen_h = vbe_get_height();

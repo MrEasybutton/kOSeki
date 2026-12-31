@@ -256,7 +256,10 @@ static void render_CLStudio(struct Window* win) {
     clp_state_t* state = (clp_state_t*)p->data;
     if (!state->root) return;
 
-    if (state->is_playing) state->reel_frame = (state->reel_frame + 1) % 3;
+    if (state->is_playing) {
+        state->reel_frame = (state->reel_frame + 1) % 3;
+        is_dirty(TRUE);
+    }
 
     int content_x = win->x + WIN_BORDER;
     int content_y = win->y + TITLEBAR_H + WIN_BORDER;

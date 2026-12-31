@@ -73,33 +73,20 @@ int memcmp(const void *s1, const void *s2, uint32 n) {
     return 0;
 }
 
-void *memcpy(void *dst, const void *src, size_t n) { // prev a 4bit copy
-    uint8_t *d = dst;
-    const uint8_t *s = src;
+void *memcpy(void *dst, const void *src, size_t n) {
+    void *d = dst;
+    const void *s = src;
+    size_t dwords = n >> 2;
+    size_t bytes = n & 3;
 
-    if (((uintptr_t)d & 7) == ((uintptr_t)s & 7)) {
-        while (n && ((uintptr_t)d & 7)) {
-            *d++ = *s++;
-            n--;
-        }
-
-        uint64_t *wd = (uint64_t*)d;
-        const uint64_t *ws = (const uint64_t*)s;
-
-        size_t qwords = n >> 3;
-
-        while (qwords--) {
-            *wd++ = *ws++;
-        }
-
-        d = (uint8_t*)wd;
-        s = (const uint8_t*)ws;
-
-        n &= 7;
-    }
-
-    while (n--) *d++ = *s++;
-
+    __asm__ volatile("rep movsl"
+                     : "+D"(d), "+S"(s), "+c"(dwords)
+                     :
+                     : "memory");
+    __asm__ volatile("rep movsb"
+                     : "+D"(d), "+S"(s), "+c"(bytes)
+                     :
+                     : "memory");
     return dst;
 }
 
@@ -613,6 +600,10 @@ int vsnprintf(char *buf, size_t n, const char *fmt, va_list args) {
         if (*fmt == '.') {
             fmt++;
             prec = 0;
+            if (*fmt == '*') {
+                prec = va_arg(args, int);
+                fmt++;
+            }
             while (*fmt >= '0' && *fmt <= '9') {
                 prec = prec * 10 + (*fmt - '0');
                 fmt++;
@@ -685,7 +676,7 @@ int vsnprintf(char *buf, size_t n, const char *fmt, va_list args) {
             case 's': {
                 char *s = va_arg(args, char *);
                 if (!s) s = "(null)";
-                for (int i = 0; s[i] && pos < n - 1; i++) buf[pos++] = s[i];
+                for (int i = 0; (prec < 0 || i < prec) && s[i] && pos < n - 1; i++) buf[pos++] = s[i];
                 break;
             }
             case '%': buf[pos++] = '%'; break;

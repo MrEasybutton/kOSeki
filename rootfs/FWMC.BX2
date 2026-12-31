@@ -1,0 +1,9 @@
+RUFF i = 1;
+
+PERO (i <= 105) { 
+  FUWA (i % 15 == 0) BAU "Together we are FUWAMOCO!!";
+  MOCO FUWA (i % 5 == 0) BAU "I'm not Fuwawa, I'm Mococo!";
+  MOCO FUWA (i % 3 == 0) BAU "I'm not Chihuahua, I'm Fuwawa!";
+  MOCO BAU i;
+  i += 1;
+}

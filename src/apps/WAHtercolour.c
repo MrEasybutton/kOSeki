@@ -966,6 +966,8 @@ static void draw_texts(WAHtercolourData* a, int ax, int ay) {
     if (a->text_sel >= 0) {
         const WAHText* t = &a->texts[a->text_sel];
         text_outline(ax, ay, t, COLOR_WAH_BORDER_LIGHT);
+
+        is_dirty(TRUE);
         if (((blink >> 5) & 1u) == 0) {
             int len = (int)strlen(t->str);
             rect(ax + t->x + len * WAH_GLYPH_W * text_scale(t->size), ay + t->y, 2, text_h(t), COLOR_WAH_CANVAS_BORDER);
@@ -1106,7 +1108,7 @@ static void save_canvas(WAHtercolourData* app_data) {
     if (strcmp(ext, ".BMP") != 0 &&
         ((uint64)flat_width * flat_height > 262144 || flat_width > 2048 || flat_height > 2048)) {
         kfree(flat);
-        notif_handler("WAHtercolour", "Image exceeds the WAH format's dimension or pixel limit.");
+        notif_handler("WAHtercolour", "Image exceeds WAH dimension/pixel limit.");
         return;
     }
     FAT_dirent* existing = fat_find_file(path);

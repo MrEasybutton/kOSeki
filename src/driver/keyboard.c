@@ -17,6 +17,7 @@ static BOOL g_shift_pressed = FALSE;
 static BOOL g_ctrl_pressed = FALSE;
 static BOOL g_alt_pressed = FALSE;
 static BOOL g_key_states[256];
+static volatile uint32 g_key_events = 0;
 volatile unsigned char g_ch = 0;
 volatile char g_scan_code = 0;
 static volatile BOOL g_inp_ready = FALSE;
@@ -85,6 +86,7 @@ void keyboard_handler(REGISTERS *r) {
     scancode = get_scancode();
     if (!g_inp_ready) return;
     g_scan_code = scancode;
+    g_key_events++;
     if (scancode && !(scancode & 0x80)) {
         BOOL key_was_pressed = g_key_states[scancode & 0x7F];
         if (!key_was_pressed || !ita_active()) {
@@ -265,6 +267,10 @@ unsigned char kb_get_scancode_nb() {
         return code;
     }
     return 0;
+}
+
+uint32 kb_event_count(void) {
+    return g_key_events;
 }
 
 // nonblocking for DAR

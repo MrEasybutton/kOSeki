@@ -278,6 +278,8 @@ static void BAUx2_render_win(Window *win) {
 
     BAUx2_d *app_data = (BAUx2_d *)p->data;
 
+    if (app_data->frame_callback) is_dirty(TRUE);
+
     if (app_data->frame_callback && (uint32)(timer_ticks - app_data->last_frame_tick) >= baux2_frame_interval()) {
         int old_pid = g_baux2_curr_pid;
         app_data->last_frame_tick = timer_ticks;

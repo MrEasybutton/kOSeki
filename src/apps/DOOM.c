@@ -1406,6 +1406,7 @@ void doom(Window* win) {
     DoomGameState* game = (DoomGameState*)p->data;
     
     input_handler(win, game);
+    is_dirty(TRUE);
 
     static uint32 last_ticks = 0;
     uint32 current_ticks = timer_ticks;
