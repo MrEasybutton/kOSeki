@@ -401,7 +401,8 @@ So after seeing DOOM, you might be wondering if kOSeki can handle 'real' 3D. And
 
 ![Baetracer](images_readme/baetracer.png)
 
-You can explore the scene by using WASD to move and M to toggle look-around (bit of a bug here that I will fix later). To reroll the dice, you can press B. 
+You can explore the scene by using WASD to move and M to toggle look-around.
+To reroll the dice, you can press B. 
 
 
 ## **installation**
