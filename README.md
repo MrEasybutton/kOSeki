@@ -152,6 +152,8 @@ Files are application-associated using their extensions, so you can open them in
 
 You can also create a new file or folder by pressing the respective buttons and entering a name in the dialog.
 
+Press 'UP' to ascend one directory up (until root).
+
 Casefiles can also preview your images when you click on them.
 
 ![casefiles](images_readme/casefiles.png)
@@ -160,7 +162,9 @@ Casefiles can also preview your images when you click on them.
 
 An Archiver cannot make bookmarks without stories. And how else would you write stories if not for a wonderful notepad? 
 
-Novella is a simple text editor, you can save and load files by pressing the toolbar buttons and entering a filename in the dialogs. (.txt extension is not required as it will sanitise your input.)
+Novella is a simple text editor, you can save and load files by pressing the toolbar buttons and entering a filename in the dialogs. (TXT extension is not required as it will sanitise your input.)
+
+The pink rectangle within the scrollbar is the cursor position! You can also use Home and End keys now (actually this works for all text fields).
 
 ![novella](images_readme/novella.png)
 
@@ -268,8 +272,14 @@ WAHtercolour is a paint application themed after Ina! This app has been present 
 
 ![WAHtercolour](images_readme/wah_beebs.png)
 
-In addition to these features, WAHtercolour now by default saves images with the .WAH format! .WAH is a custom delta-encoded LZAV-compressed format which replaces .BMP (this also gives images much smaller file sizes so everything saves way faster).
+In addition to these features, WAHtercolour now by default saves images with the .WAH format!<br>
+.WAH is a custom delta-encoded LZAV-compressed format which replaces .BMP (this also gives images much smaller file sizes so everything saves way faster).
 
+As of v3.67, I've added limited history! It will save your latest 8 frames so you can press CTRL+Z/Y to undo/redo brush strokes (works for text and fill too)!
+
+There's also a text layer so you can add proper text on images! The size and colour are both adjustable. After saving, the WAH will be flattened (_pun intended_) and you won't be able to edit the text afterwards. You can hold CTRL to use the eyedropper, and click afterwards to use the colour selected.
+
+If you want to use your masterpiece as a wallpaper, remember to check the 'keep as wallpaper' box in the save dialog! It will save a copy of your image to the `wllp` folder so it can show up in Preferences the next time you change your wallpaper!
 
 ### **Shoebox Games**
 
@@ -299,17 +309,19 @@ Your prayers have been answered. DOOM is a Raora-themed DOOM-like game, featurin
 
 ![DOOM](images_readme/DOOM1.png)
 
-Now I know what some of yall are thinking: "But DOOM doesn't use raycasting, it uses a BSP tree!". My response is that I'm lazy, and raycasting is sufficient for DOOM's current gameplay. However, I will probably switch to a more faithful implementation in v4, maybe by porting doomgeneric or making a flexible retro game engine (possible bossfight?). 
+Now I know what some of yall are thinking: "But DOOM doesn't use raycasting, it uses a BSP tree!". My response is that I'm lazy, and raycasting is sufficient for DOOM's current gameplay.
 
 On launch, you'll be at the splash screen. Press 'e' to begin and see the cool ass screen-melt. There's also some pre-dialogue I won't spoil here. 
 
 DOOM has 2 levels. You can also skip straight to the second level with CTRL+2.
 
+As of v3.67, I've added see-thru windows, diagonal walls, a crosshair and reworked the maps! Also my hand cosplays Raora.
+
 ![DOOM](images_readme/DOOM2.png)
 
 Controls are W/S for moving forwards/backwards, and A/D to look around. 
 
-Press 'E' to shoot enemies. When you have killed 16 Novelites, you can press 'E' again to use DOOM and suck the remaining 8 into a black hole.
+Press 'E' to shoot enemies. When you have killed 20 Novelites, you can press 'E' again to use DOOM and suck the remaining 4 into a black hole.
 
 ### **Carbonated Love Media**
 
@@ -335,7 +347,8 @@ CL Studio features the BloodRaven Synth, an operatic glottal-pulse formant synth
 
 ### **Reaper Browser**
 
-Networking is arguably the most important component of a modern operating system. Unfortunately, I am not yet ready to implement this from scratch myself. So for v3, I have instead integrated the longstanding lwIP library into kOSeki. It has proved very effective and considering the ease of getting it configured, I decided to make a simple browser for surfing the interwebz.
+Networking is arguably the most important component of a modern operating system. Unfortunately, I am not yet ready to implement this from scratch myself. So for v3, I have instead integrated the longstanding lwIP library into kOSeki. <br>
+It has proved very effective and considering the ease of getting it configured, I decided to make a simple browser for surfing the interwebz.
 
 ![Reaper Browser](images_readme/reaper.png)
 
@@ -350,6 +363,8 @@ Below are some sites that work decently:
 - lite.cnn.com
 - You can search for gifs by typing "{subject e.g. holomem} gifs" and visiting the Tenor result
 - You can host a simple html local page on your host machine and visit it from kOSeki by typing your host machine IP. I've left a sample index.html in root for you to try!
+
+As of v3.67 there are also error webpages for when stuff goes wrong!
 
 ### **Gawrculator**
 
